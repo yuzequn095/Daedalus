@@ -2,14 +2,32 @@
 
 This document provides navigation to project documentation, development history, and other project knowledge.
 
+See [Project State](./memory/STATE.md) for current work, progress and open questions.
+
 ## Design
 
-[design/](./design/) contains research and design documents, including architectural concepts, proposed approaches, and evolving technical decisions.
+[memory/design/](./memory/design/) contains research and design documents, including architectural concepts, proposed approaches, and evolving technical decisions.
 
-- [Memory Architecture](./design/memory/memory-overview.md)
+- [Design Maintenance Rules](./memory/design/design-rules.md)
+- [Memory Architecture](./memory/design/memory/memory-overview.md)
+- [Using the memory initializer](./daedalus/memory/structured_documents/README.md)
+
+## Decisions
+
+Follow the [Decision Maintenance Rules](./memory/decisions/decisions-rules.md) for cross-topic technical choices, collaboration practices and temporary development strategies.
 
 ## Logs
 
-[logs/](./logs/) contains chronological records of project discussions, decisions, development activities, and milestones.
+[memory/logs/](./memory/logs/) contains chronological records of project discussions, decisions, development activities, and milestones.
 
-Refer to [Log Maintenance Rules](./logs/logs-rules.md) when creating or updating logs.
+Refer to [Log Maintenance Rules](./memory/logs/logs-rules.md) when creating or updating logs.
+
+- [December 2026](./memory/logs/logs-2026-12.md)
+
+## Optional Materials
+
+Use `memory/evidence/` for traceable raw results and link them from design conclusions. Reference large artifacts externally when appropriate. Keep sensitive data out of public repositories.
+
+Use `memory/knowledge/` for verified test methods, tool guidance, environment fixes and operating procedures. State when each applies.
+
+Keep temporary replies, mocks and drafts local in `memory/drafts/`. Exclude them from Git, the formal index and default retrieval. Never promote them automatically.
