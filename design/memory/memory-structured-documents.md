@@ -46,22 +46,92 @@ Logical relationships describe how information relates to other documents, exper
 
 A document may participate in multiple logical relationships while maintaining a single physical location.
 
-## Proposed Document Structure
+## Document Structure
 
-The following structure represents an initial proposal for discussion and experimentation.
+This experiment starts with the layout below. It can evolve as we learn how people and agents maintain project memory. Initialization creates seven missing documents and skips existing files. Only the directories needed for those files are created.
 
-| Document or Directory | Responsibility |
-|---|---|
-| `README.md` | Project introduction, vision, and general information. |
-| `AGENTS.md` | Global agent instructions and engineering principles. |
-| `OVERVIEW.md` | Project navigation and knowledge discovery. |
-| `STATE.md` | Current project status, progress, and outstanding work. |
-| `design/` | Research, architecture, and design documents. |
-| `decisions/` | Significant decisions and their rationale. |
-| `logs/` | Historical development activities and experiences. |
-| `knowledge/` | Consolidated knowledge and reusable experience. |
-| `drafts/` | Temporary proposals and working materials. |
+| Path | Responsibility | When to create |
+|---|---|---|
+| `README.md` | Introduce the project at the root. | Initialization |
+| `AGENTS.md` | Keep long-lived instructions and engineering principles at the root and point to `OVERVIEW.md`. | Initialization |
+| `OVERVIEW.md` | Serve as the sole project navigation page. Link existing memory entries and maintenance rules. | Initialization |
+| `memory/STATE.md` | Summarize current focus, progress, next steps, open questions and last update. Leave unknown facts blank. | Initialization |
+| `memory/design/` | Maintain one living document per topic, editing sections and leaving version history to Git. | Initialize `design-rules.md`. Add topics as needed. |
+| `memory/decisions/` | Record cross-topic technical choices, collaboration practices and temporary development strategies. | Initialize `decisions-rules.md`. Add decisions as made. |
+| `memory/logs/` | Record activity in `logs-YYYY-MM.md` under daily `YYYY-MM-DD` headings. Use short bullets distinguishing discussions, proposals, decisions and completed work. | Initialize `logs-rules.md`. Start each month on its first meaningful activity. |
+| `memory/evidence/` | Preserve traceable raw experiment and verification materials. Link them from design conclusions. Reference large artifacts externally and keep sensitive data out of public repositories. | When evidence needs preserving |
+| `memory/knowledge/` | Capture verified, reusable test methods, tool usage, environment fixes and operating procedures with their conditions of use. | Once a practice is verified |
+| `memory/drafts/` | Keep temporary replies, mocks and drafts local. | Only for local work in progress |
 
-The structure is expected to be initialized and managed programmatically by the memory module.
+Keep requirements and constraints in the topic design. Record hypotheses, results and reasons for failure in the relevant approach, comparison or appendix. This avoids separate `requirements/` and `experiments/` trees.
 
-During the initial development of Daedalus, documents will be maintained manually and subsequently migrated as the module matures.
+For decisions, include rationale, scope, status and review or expiry conditions. Topic-local conclusions can stay in the design. Link to the same source wherever a conclusion is used.
+
+Describe optional areas in the overview without placeholders or links to missing paths. Initialization supplies `memory/.gitignore` with `/drafts/`. Exclude drafts from the formal index and default retrieval. Promotion to long-term memory requires explicit review.
+
+## Implementation Approaches
+
+Each example adds today's activity to the monthly log. The trade-offs are hypotheses to evaluate. This iteration implements only the initializer in A. Future experiments may combine approaches.
+
+### A. Template-Based Initialization
+
+**Overview.** The initializer supplies templates and rules. The agent reads the rules and authoritative Markdown log, checks the date and existing entries, then edits the log directly.
+
+```mermaid
+flowchart LR
+    A[Initialize rules] --> B[Agent reads rules and monthly log]
+    B --> C[Agent checks date and duplicates]
+    C --> D[Agent adds today's bullet to Markdown]
+```
+
+- **Pros:** Easy to inspect and edit with ordinary tools.
+- **Cons:** Checks depend on the agent remembering the rules.
+- **Best fit:** Early experiments with changing conventions.
+
+### B. Agent Editing + Programmatic Validation
+
+**Overview.** The agent reads and edits the authoritative monthly Markdown log. A validator checks formatting, dates, duplicate headings and links, returning issues to the agent.
+
+```mermaid
+flowchart LR
+    A[Agent reads log] --> B[Agent edits today's entry]
+    B --> C{Validator finds issues?}
+    C -->|Yes| B
+    C -->|No| D[Keep Markdown changes]
+```
+
+- **Pros:** Repeatable checks can catch common editing mistakes.
+- **Cons:** Checks require maintenance and may miss inaccurate claims.
+- **Best fit:** Shared logs with stable formatting rules.
+
+### C. Tool-Based Memory Operations
+
+**Overview.** The agent supplies today's event to `log_append()`. The tool reads the authoritative monthly log, locates or creates the date section, checks the entry and writes Markdown. A design edit could use `design_replace()`.
+
+```mermaid
+flowchart LR
+    A[Agent calls log_append] --> B[Tool reads log and locates date]
+    B --> C{Entry valid?}
+    C -->|Yes| D[Tool appends Markdown]
+    C -->|No| E[Return issue to agent]
+```
+
+- **Pros:** Centralizes recurring edits and checks.
+- **Cons:** New editing patterns may require new operations.
+- **Best fit:** Frequent, predictable updates across agents.
+
+### D. Programmatic Representation (Code as File Content)
+
+**Overview.** The agent reads and updates today's record in authoritative code or structured data. A generator validates the record and writes the monthly Markdown view.
+
+```mermaid
+flowchart LR
+    A[Agent edits source record] --> B{Record valid?}
+    B -->|No| A
+    B -->|Yes| C[Generator writes monthly log]
+    C --> D[Readers inspect Markdown]
+```
+
+- **Pros:** Multiple views can share a validated source.
+- **Cons:** Regeneration can overwrite direct edits. Two-way editing needs reverse mapping and conflict handling to keep both representations consistent.
+- **Best fit:** Projects that generate several views from stable records.
