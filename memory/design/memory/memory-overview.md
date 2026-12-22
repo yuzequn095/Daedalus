@@ -34,6 +34,21 @@ The objective is to enable AI agents to maintain a consistent understanding of l
 
 Daedalus itself will serve as an initial experimental environment.
 
+## Memory Lifecycle
+
+We study four recurring activities. New evidence or feedback can prompt a review of earlier memories at any time.
+
+| Activity | Research questions |
+|---|---|
+| Formation and Writing | Which experiences, corrections, and decisions are worth keeping? When should an agent create or update a record? |
+| Representation and Storage | What is the smallest useful unit for each memory type? How should its format and structure preserve scope, sources, and relationships? |
+| Consolidation and Review | How should agents reconcile conflicting records, correct errors, and decide what to retain, retire, or delete? |
+| Retrieval and Use | Which memories still apply to the current task? How should they guide the agent's next action? |
+
+Evaluation spans the lifecycle. Can a future agent recover a decision and its rationale, recognize when it no longer applies, and act accordingly?
+
+We will first study how agents write and store project memories. We favor letting each kind of memory document use a structure suited to how it is updated. Specific file formats and any shared fields remain open questions.
+
 ## Approaches Under Consideration
 
 - [Structured Documents](./memory-structured-documents.md) — Organizing and maintaining project memory through structured, interconnected documents.
