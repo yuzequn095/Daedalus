@@ -10,6 +10,7 @@ See [Project State](./memory/STATE.md) for current work, progress and open quest
 
 - [Design Maintenance Rules](./memory/design/design-rules.md)
 - [Memory Architecture](./memory/design/memory/memory-overview.md)
+- [Model & Agent Integration](./memory/design/integration/integration-overview.md)
 - [Using the memory initializer](./daedalus/memory/structured_documents/README.md)
 
 ## Decisions

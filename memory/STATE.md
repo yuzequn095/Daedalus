@@ -1,10 +1,11 @@
 # Project State
 
-Last updated: 2026-12-19
+Last updated: 2026-12-21
 
 ## Current Focus
 
-Use Daedalus to evaluate [structured documents](./design/memory/memory-structured-documents.md) for long-running project memory.
+- Use Daedalus to evaluate [structured documents](./design/memory/memory-structured-documents.md) for long-running project memory.
+- Explore [Model & Agent Integration](./design/integration/integration-overview.md) through direct model calls and tasks delegated to agents.
 
 ## Progress
 
