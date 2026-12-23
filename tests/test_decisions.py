@@ -1,4 +1,5 @@
 import os
+import re
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,6 +15,10 @@ from daedalus.memory.structured_documents.decisions import (
 )
 
 
+DESIGN_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "memory/design/memory/memory-structured-documents.md"
+)
 PYTHON = {
     "title": "Choose the example CLI language",
     "decision": "Implement the example CLI in Python.",
@@ -134,12 +139,28 @@ class DecisionTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "invalid decision"):
                     load_decision(self.root, "DEC-absent")
 
+    def decision_example(self, design):
+        heading = re.search(r"^### Decisions[ \t]*$", design, re.MULTILINE)
+        self.assertIsNotNone(heading, "Missing '### Decisions' in the memory design")
+        section = re.split(
+            r"^#{1,3}[ \t]+", design[heading.end():], maxsplit=1, flags=re.MULTILINE
+        )[0]
+        example = re.search(
+            r"^```yaml[ \t]*\n(.*?)^```[ \t]*$", section, re.MULTILINE | re.DOTALL
+        )
+        self.assertIsNotNone(example, "Missing YAML example in '### Decisions'")
+        return example.group(1)
+
+    def test_decision_example_ignores_earlier_yaml(self):
+        design = DESIGN_PATH.read_text(encoding="utf-8")
+        unrelated = "### Other records\n\n```yaml\nid: unrelated\n```\n\n"
+        modified = design.replace("### Decisions", unrelated + "### Decisions", 1)
+        source = self.decision_example(modified)
+        (self.directory / "sample.yaml").write_text(source, encoding="utf-8")
+        self.assertEqual(load_decision(self.root, "DEC-example")["id"], "DEC-example")
+
     def test_reads_design_example_and_plain_iso_date(self):
-        design = (
-            Path(__file__).resolve().parents[1]
-            / "memory/design/memory/memory-structured-documents.md"
-        ).read_text(encoding="utf-8")
-        source = design.split("```yaml\n", 1)[1].split("\n```", 1)[0]
+        source = self.decision_example(DESIGN_PATH.read_text(encoding="utf-8"))
         path = self.directory / "sample.yaml"
         path.write_text(source, encoding="utf-8")
         original = load_decision(self.root, "DEC-example")
