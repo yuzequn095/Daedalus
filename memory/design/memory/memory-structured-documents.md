@@ -50,6 +50,30 @@ A document may participate in multiple logical relationships while maintaining a
 
 This experiment starts with the layout below. It can evolve as we learn how people and agents maintain project memory. Initialization creates seven missing documents and skips existing files. Only the directories needed for those files are created.
 
+Solid lines show paths the initializer creates if missing. Dotted lines show content and directories added as needed.
+
+```mermaid
+flowchart LR
+    root["Project root"] --- readme["README.md"]
+    root --- agents["AGENTS.md"]
+    root --- overview["OVERVIEW.md"]
+    root --- mem["memory/"]
+    mem --- state["STATE.md"]
+    mem --- design["design/"]
+    design --- designRules["design-rules.md"]
+    design -.- topics("Topic designs")
+    mem --- decisions["decisions/"]
+    decisions --- decisionRules["decisions-rules.md"]
+    decisions -.- choices("Decision records")
+    mem --- logs["logs/"]
+    logs --- logRules["logs-rules.md"]
+    logs -.- month["logs-YYYY-MM.md"]
+    mem --- ignore[".gitignore"]
+    mem -.- evidence["evidence/"]
+    mem -.- knowledge["knowledge/"]
+    mem -.- drafts["drafts/ (local only)"]
+```
+
 | Path | Responsibility | When to create |
 |---|---|---|
 | `README.md` | Introduce the project at the root. | Initialization |
