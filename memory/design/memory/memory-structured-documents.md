@@ -81,7 +81,7 @@ flowchart LR
 | `OVERVIEW.md` | Serve as the sole project navigation page. Link existing memory entries and maintenance rules. | Initialization |
 | `memory/STATE.md` | Summarize current focus, progress, next steps, open questions and last update. Leave unknown facts blank. | Initialization |
 | `memory/design/` | Maintain one living document per topic, editing sections and leaving version history to Git. | Initialize `design-rules.md`. Add topics as needed. |
-| `memory/decisions/` | Record cross-topic technical choices, collaboration practices and temporary development strategies. | Initialize `decisions-rules.md`. Add decisions as made. |
+| `memory/decisions/` | Record cross-topic technical choices, collaboration practices and temporary development strategies as [decisions](#decisions). | Initialize `decisions-rules.md`. Add decisions as made. |
 | `memory/logs/` | Record activity in `logs-YYYY-MM.md` under daily `YYYY-MM-DD` headings. Use short bullets distinguishing discussions, proposals, decisions and completed work. | Initialize `logs-rules.md`. Start each month on its first meaningful activity. |
 | `memory/evidence/` | Preserve traceable raw experiment and verification materials. Link them from design conclusions. Reference large artifacts externally and keep sensitive data out of public repositories. | When evidence needs preserving |
 | `memory/knowledge/` | Capture verified, reusable test methods, tool usage, environment fixes and operating procedures with their conditions of use. | Once a practice is verified |
@@ -89,13 +89,53 @@ flowchart LR
 
 Keep requirements and constraints in the topic design. Record hypotheses, results and reasons for failure in the relevant approach, comparison or appendix. This avoids separate `requirements/` and `experiments/` trees.
 
-For decisions, include rationale, scope, status and review or expiry conditions. Topic-local conclusions can stay in the design. Link to the same source wherever a conclusion is used.
+Topic-local conclusions can stay in the design. Link to the same source wherever a conclusion is used.
 
 Describe optional areas in the overview without placeholders or links to missing paths. Initialization supplies `memory/.gitignore` with `/drafts/`. Exclude drafts from the formal index and default retrieval. Promotion to long-term memory requires explicit review.
 
+## Memory Types
+
+### Decisions
+
+Store each decision that can take effect or be retired independently in its own UTF-8 `.yaml` file under `memory/decisions/`. Each file contains one YAML mapping. Create records as needed. Topic subdirectories are optional.
+
+Cite a decision by its stable ID, which is unique within the project. Renaming or moving its file within the decisions directory preserves its identity.
+
+| Field | Required | Meaning |
+|---|---|---|
+| `id` | Yes | Non-empty string that identifies the decision across file moves. |
+| `title` | Yes | Non-empty, concise string that helps readers find the decision. |
+| `decision` | Yes | Non-empty string that states what to do. Include temporary conditions here when they apply. |
+| `rationale` | Yes | Non-empty string that gives the reasons for the choice. |
+| `status` | Yes | `active` or `inactive`. Active means the decision has yet to be retired. Check its applicability to the current work. |
+| `scope` | No | Non-empty string specifying a concrete boundary, such as a component or environment. Omit vague scopes such as “initial development.” |
+| `decided_on` | No | Decision date in valid `YYYY-MM-DD` form. |
+| `references` | No | List of mappings with two non-empty strings each, `relation` and `target`. |
+
+This example is illustrative.
+
+```yaml
+id: DEC-example
+title: Use plain text for parser fixtures
+decision: Store parser fixtures as UTF-8 text.
+rationale: Contributors can review input changes in a diff.
+status: active
+scope: Fixtures for the parser test suite
+decided_on: "2026-12-21"
+references:
+  - relation: related_to
+    target: ../design/memory/memory-structured-documents.md#decisions
+```
+
+Read each reference with the current record as its subject. Use `based_on` for a basis, `led_to` for an outcome it helped produce, `recorded_in` for where it was recorded and `related_to` for a general association. A target is another decision ID or a document path relative to the current file, optionally with an anchor.
+
+Clarify wording in place when the decision's meaning stays the same. For a substantive change, create an active record with a new ID in a new file. In the same change, add `supersedes` to the new record pointing to the old ID and set the old record's status to `inactive`. Preserve the old decision, rationale, date and references. To trace the old record forward, find the record whose `supersedes` points to it. Derive `superseded_by` from that reference.
+
+Review and retirement are explicit. This schema has no `expires_on`, `expires_when` or `review_when` fields or automatic expiry.
+
 ## Implementation Approaches
 
-Each example adds today's activity to the monthly log. The trade-offs are hypotheses to evaluate. This iteration implements only the initializer in A. Future experiments may combine approaches.
+Each example adds today's activity to the monthly log. For the log workflows compared here, this iteration implements template initialization in A. The trade-offs are hypotheses to evaluate, and future experiments may combine approaches.
 
 ### A. Template-Based Initialization
 
