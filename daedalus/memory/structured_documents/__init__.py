@@ -28,8 +28,8 @@ class InitializationResult:
     conflicts: dict[str, str] = field(default_factory=dict)
 
 
-def _check_path(root: Path, relative: str) -> bool:
-    """Return whether the file exists, rejecting redirects and type conflicts."""
+def _check_path(root: Path, relative: str, *, directory: bool = False) -> bool:
+    """Check whether a target exists, rejecting redirects and type conflicts."""
     path = root
     parts = relative.split("/")
     for index, part in enumerate(parts):
@@ -42,7 +42,7 @@ def _check_path(root: Path, relative: str) -> bool:
             getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
         ):
             raise ValueError(f"refusing to follow a link or reparse point at {path}")
-        if index < len(parts) - 1:
+        if directory or index < len(parts) - 1:
             if not stat.S_ISDIR(info.st_mode):
                 raise ValueError(f"expected a directory at {path}")
         elif not stat.S_ISREG(info.st_mode):
