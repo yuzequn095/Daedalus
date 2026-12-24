@@ -83,12 +83,12 @@ flowchart LR
 |---|---|---|
 | `README.md` | Introduce the project at the root. | Initialization |
 | `AGENTS.md` | Keep long-lived instructions and engineering principles at the root and point to `OVERVIEW.md`. | Initialization |
-| `OVERVIEW.md` | Serve as the sole project navigation page. Link existing memory entries and maintenance rules. | Initialization |
-| `memory/STATE.md` | Summarize current focus, progress, next steps, open questions and last update. Leave unknown facts blank. | Initialization |
-| `memory/design/` | Maintain one living document per topic, editing sections and leaving version history to Git. | Initialize `design-rules.md`. Add topics as needed. |
+| `OVERVIEW.md` | Introduce the project and link to its main resources in the [project overview](#project-overview). | Initialization |
+| `memory/STATE.md` | Share the current [state](#state) of work across research directions, including blockers and pending work. | Initialization |
+| `memory/design/` | Group [design](#design) documents by domain and maintain one document per topic. | Initialize `design-rules.md`. Add topics as needed. |
 | `memory/decisions/` | Record cross-topic technical choices, collaboration practices and temporary development strategies as [decisions](#decisions). | Initialize `decisions-rules.md`. Add decisions as made. |
 | `memory/logs/` | Keep [logs](#logs) in `YYYY/logs-YYYY-MM.md` under daily `YYYY-MM-DD` headings. | Initialize `logs-rules.md`. Create the year directory and monthly file on the first entry. |
-| `memory/evidence/` | Preserve traceable raw experiment and verification materials. Link them from design conclusions. Reference large artifacts externally and keep sensitive data out of public repositories. | When evidence needs preserving |
+| `memory/evidence/` | Store supporting [evidence](#evidence) here when it needs a separate file in the project. | As needed |
 | `memory/knowledge/` | Store reusable [knowledge](#knowledge) in `<name>.md` or `<name>/KNOWLEDGE.md` with optional resources. | Add an entry when needed. |
 | `memory/drafts/` | Keep temporary replies, mocks and drafts local. | Only for local work in progress |
 
@@ -99,6 +99,24 @@ Topic-local conclusions can stay in the design. Link to the same source wherever
 Describe optional areas in the overview without placeholders or links to missing paths. Initialization supplies `memory/.gitignore` with `/drafts/`. Exclude drafts from the formal index and default retrieval. Promotion to long-term memory requires explicit review.
 
 ## Memory Types
+
+An activity does not require an update to every document. For example, a test run may add a log entry while leaving the design unchanged.
+
+| Type | Storage unit | Update unit | Reference unit |
+|---|---|---|---|
+| [Design](#design) | One Markdown document per topic | Section or passage | Document or section anchor |
+| [Decisions](#decisions) | One YAML file per decision | One decision, with supersession for substantive changes | Stable ID |
+| [Logs](#logs) | Monthly Markdown file in a year directory | Append one bullet | Date section |
+| [Knowledge](#knowledge) | Standalone file or folder with resources | Relevant parts of one entry | Stable ID |
+| [State](#state) | Project-wide `memory/STATE.md` | One status item or task | Workstream or section |
+| [Project Overview](#project-overview) | Root `OVERVIEW.md` | Navigation entry | Document or section |
+| [Evidence](#evidence) | Inline material, file or collection | Individual piece of evidence | Location, path or link |
+
+### Design
+
+Organize `memory/design/` into domain folders. Maintain one evolving Markdown document per independent topic. Explain the problem and constraints for readers who missed the discussion. Describe the options, their trade-offs and what experiments revealed. Preserve useful explanations of why an approach failed.
+
+Sections such as Problem, Options and Results are suggestions. Add, combine, reorder or omit them to suit the topic. Read the surrounding context as needed, then revise the affected section or passage. Git preserves earlier versions.
 
 ### Decisions
 
@@ -207,6 +225,24 @@ Summarize the result there, link the raw evidence and review the diff for unrela
 To turn the note into a standard operating procedure, move it to `report-tests/KNOWLEDGE.md` and place a reviewed `summarize.py` beside it. The author can add a command such as `python summarize.py run.json` to the body and explain how to verify the generated summary against the raw results before editing the designated section.
 
 Cite the stable ID and keep it when renaming, moving or converting the entry. Review relative links after a move because paths can change even when the ID stays the same. An agent decides whether to revise a passage, create another entry or retire one. Git tracks edits. Knowledge allows in-place revisions without requiring a successor or an append-only history.
+
+### State
+
+The project shares one `memory/STATE.md`, with sections by research direction when useful. A new contributor should be able to see the current goal, progress, parallel work, next steps and blockers without reconstructing them from Logs or Design.
+
+Keep work awaiting scheduling separate from the confirmed plan. State may be the only record of a pending request. When updating it, preserve outstanding items and condense or remove details that no longer help someone resume work.
+
+For example, 4 of 10 planned change requests are complete, CR-5 and CR-7 are underway in parallel, and a new request outside the plan awaits scheduling.
+
+### Project Overview
+
+The root `OVERVIEW.md` briefly introduces the project and its main components. Link to the current state, relevant designs and maintenance guidance. These main entry points are enough. A detailed index of individual memories remains an open question.
+
+### Evidence
+
+Evidence lets readers check a conclusion. It can be a one-sentence observation, a screenshot, a test log, a data file or a collection of raw results. Include it beside the claim, store it in `memory/evidence/` or link to an external source, whichever best fits the material.
+
+Give readers enough context to trace the claim to the relevant observation or run. Check for sensitive information before sharing. The author chooses the format and location, with no required ID, folder structure or separate file.
 
 ## Implementation Approaches
 
