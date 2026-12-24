@@ -55,7 +55,13 @@ from daedalus.memory.structured_documents.logs import append_log
 append_log(".", date="2026-12-23", entry="Tested a smaller parser fixture.")
 ```
 
-This appends one bullet to `memory/logs/2026/logs-2026-12.md`. For corrections, use the recording date and mention the earlier date in the text. Migrate any flat file for the same month before appending.
+This appends one bullet to `memory/logs/2026/logs-2026-12.md`. For corrections, use the recording date and mention the earlier date in the text.
+
+### Migrating flat monthly logs
+
+Pause writes and back up the logs. If both paths exist, compare and reconcile the files before moving anything. Move `memory/logs/logs-YYYY-MM.md` to `memory/logs/YYYY/logs-YYYY-MM.md` and update relative links to and from the file.
+
+Check the UTF-8 encoding, English month heading (e.g. `# December 2026`), ascending `## YYYY-MM-DD` sections and single-line `- ` bullets. Older files may lack the month heading. Review and convert incompatible formatting by hand, preserving all entries in order. Neither initialization nor `append_log` migrates old logs automatically.
 
 ### Recovering an interrupted append
 
