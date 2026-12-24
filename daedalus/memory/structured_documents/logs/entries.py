@@ -1,5 +1,6 @@
 """Append one project activity at a time to monthly Markdown logs."""
 
+import os
 import re
 from contextlib import contextmanager
 from datetime import date as Date
@@ -54,8 +55,8 @@ def _last_date(text: str, title: str, month: str) -> str:
     return last
 
 
-def _suffix(path: Path, date: str, title: str, entry: str) -> bytes:
-    text = path.read_bytes().decode("utf-8-sig")
+def _suffix(original: bytes, date: str, title: str, entry: str) -> bytes:
+    text = original.decode("utf-8-sig")
     last = _last_date(text, title, date[:7])
     if date < last:
         raise ValueError(
@@ -71,16 +72,95 @@ def _suffix(path: Path, date: str, title: str, entry: str) -> bytes:
     return f"{suffix}- {entry}{newline}".encode("utf-8")
 
 
+def _rollback(
+    path: Path, identity: os.stat_result, original: bytes, content: bytes, *, created: bool
+) -> None:
+    """Undo only an attributable suffix while the month lock is still held."""
+    if not identity.st_ino or not os.path.samestat(identity, path.lstat()):
+        raise OSError("cannot confirm the original file identity")
+    with path.open("r+b") as stream:
+        current = os.fstat(stream.fileno())
+        if not os.path.samestat(identity, current) or current.st_nlink != 1:
+            raise OSError("log was replaced or linked during recovery")
+        data = stream.read()
+        if not data.startswith(original) or not content.startswith(data[len(original):]):
+            raise OSError("log contains changes outside the attempted append")
+        latest = os.fstat(stream.fileno())
+        if (
+            latest.st_size != len(data)
+            or latest.st_nlink != 1
+            or not os.path.samestat(latest, path.lstat())
+        ):
+            raise OSError("log changed during recovery")
+        if not created:
+            if len(data) > len(original):
+                os.ftruncate(stream.fileno(), len(original))
+            return
+
+    # Windows requires closing the file before removal. Recheck the name after close.
+    named = path.lstat()
+    if not os.path.samestat(identity, named) or named.st_size != len(data) or named.st_nlink != 1:
+        raise OSError("new log changed during recovery")
+    path.unlink()
+
+
+def _write_log(
+    path: Path, previous: os.stat_result | None, original: bytes, content: bytes
+) -> None:
+    created = previous is None
+    stream = path.open("xb" if created else "ab")
+    identity = None
+    try:
+        with stream:
+            opened = os.fstat(stream.fileno())
+            if previous is not None and (
+                not os.path.samestat(opened, previous)
+                or opened.st_nlink != 1
+                or opened.st_size != len(original)
+            ):
+                raise OSError(f"log changed before appending to {path}")
+            identity = opened
+            written = stream.write(content)
+            if written != len(content):
+                raise OSError(f"short write to {path}: {written} of {len(content)} bytes")
+            stream.flush()
+    except OSError as error:
+        if identity is None:
+            if created:
+                raise OSError(
+                    f"Cannot verify newly created {path}: {error}. Check the file manually."
+                ) from error
+            raise
+        try:
+            _rollback(path, identity, original, content, created=created)
+        except OSError as recovery:
+            raise OSError(
+                f"Failed to write {path}: {error}. Rollback failed: {recovery}. "
+                "Possible partial write. Inspect the log manually before retrying."
+            ) from error
+        raise
+
+
 @contextmanager
 def _month_lock(path: Path):
     try:
         path.touch(exist_ok=False)
     except FileExistsError:
         raise FileExistsError(f"log lock exists at {path}. Retry after the writer finishes.") from None
+    failure = None
     try:
         yield
+    except BaseException as error:
+        failure = error
+        raise
     finally:
-        path.unlink()
+        try:
+            path.unlink()
+        except OSError as cleanup:
+            outcome = f"Append failed: {failure}" if failure else "Log entry written"
+            raise OSError(
+                f"{outcome}. Could not remove {path}: {cleanup}. Check the log before retrying."
+            ) from cleanup
 
 
 def append_log(project_root: str | Path, *, date: str, entry: str) -> Path:
@@ -110,20 +190,15 @@ def append_log(project_root: str | Path, *, date: str, entry: str) -> Path:
         if _check_path(root, f"{_LOGS}/{name}"):
             raise ValueError(f"migrate the flat log {_LOGS}/{name} to {relative} before appending")
         if _check_path(root, relative):
-            if path.stat().st_nlink > 1:
+            previous = path.stat()
+            if previous.st_nlink > 1:
                 raise ValueError(f"refusing to append through a hard link at {path}")
-            content = _suffix(path, date, title, entry)
-            with path.open("ab") as stream:
-                stream.write(content)
+            original = path.read_bytes()
+            content = _suffix(original, date, title, entry)
+            _write_log(path, previous, original, content)
         else:
             content = f"{title}\n\n## {date}\n\n- {entry}\n".encode("utf-8")
             path.parent.mkdir(exist_ok=True)
             _check_path(root, relative)
-            stream = path.open("xb")
-            try:
-                with stream:
-                    stream.write(content)
-            except OSError:
-                path.unlink()
-                raise
+            _write_log(path, None, b"", content)
     return path

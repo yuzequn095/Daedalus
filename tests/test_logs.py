@@ -2,7 +2,7 @@ import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from daedalus.memory.structured_documents import initialize
 from daedalus.memory.structured_documents.logs import append_log
@@ -190,6 +190,122 @@ class LogTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "hard link"):
             self.append()
         self.assertEqual(external.read_bytes(), original)
+
+    def interrupted_write(self, limit, stage="write", after_close=None):
+        """Persist the first bytes on disk and fail at the requested I/O boundary."""
+        original_open = Path.open
+
+        def open_stream(path, mode="r", *args, **kwargs):
+            stream = original_open(path, mode, *args, **kwargs)
+            if path != self.month or mode not in ("ab", "xb"):
+                return stream
+
+            def write(content):
+                count = stream.write(content[:limit])
+                stream.flush()
+                if stage == "write":
+                    raise OSError("injected write failure")
+                return count if stage == "short" else len(content)
+
+            def close(*args):
+                stream.close()
+                if after_close:
+                    after_close()
+                if stage == "close":
+                    raise OSError("injected close failure")
+
+            writer = MagicMock(wraps=stream)
+            writer.__enter__.return_value = writer
+            writer.__exit__.side_effect = close
+            writer.write.side_effect = write
+            if stage == "flush":
+                writer.flush.side_effect = OSError("injected flush failure")
+            return writer
+
+        return patch.object(Path, "open", open_stream)
+
+    def test_failed_partial_appends_restore_bytes_before_retry(self):
+        self.month.parent.mkdir()
+        original = (
+            b"\xef\xbb\xbf# December 2026\r\n\r\n## 2026-12-23\r\n\r\n"
+            + "- 已记录。  \r\n".encode()
+        )
+        heading = b"\r\n## 2026-12-24\r\n\r\n"
+        for stage, day, limit, prefix in (
+            ("write", "2026-12-23", 4, b""),
+            ("short", "2026-12-23", 4, b""),
+            ("flush", "2026-12-24", len(heading), heading),
+            ("close", "2026-12-23", 4, b""),
+            ("close", "2026-12-24", len(heading), heading),
+        ):
+            with self.subTest(stage=stage, day=day):
+                self.month.write_bytes(original)
+                with self.interrupted_write(limit, stage):
+                    with self.assertRaisesRegex(OSError, stage):
+                        self.append(day, "验证")
+                self.assertEqual(self.month.read_bytes(), original)
+                self.assertFalse(list(self.logs.glob("*.lock")))
+                self.append(day, "验证")
+                self.assertEqual(self.month.read_bytes(), original + prefix + "- 验证\r\n".encode())
+
+    def test_failed_first_write_removes_only_its_own_file(self):
+        with self.interrupted_write(5, "close"):
+            with self.assertRaisesRegex(OSError, "injected close failure"):
+                self.append()
+        self.assertFalse(self.month.exists())
+        self.assertFalse(list(self.logs.glob("*.lock")))
+        self.assertEqual(self.append().read_bytes().count(b"- Tried"), 1)
+
+    def test_replaced_file_is_never_truncated_or_deleted(self):
+        def replace_month():
+            replacement = self.month.with_suffix(".replacement")
+            replacement.write_bytes(self.month.read_bytes())
+            replacement.replace(self.month)
+
+        for new in (True, False):
+            with self.subTest(new=new):
+                before = b"" if new else self.append().read_bytes()
+                with self.interrupted_write(4, after_close=replace_month):
+                    with self.assertRaisesRegex(OSError, "manual") as caught:
+                        self.append(entry="Second.")
+                self.assertIn(str(self.month), str(caught.exception))
+                self.assertIn("injected write failure", str(caught.exception))
+                expected = b"# De" if new else before + b"- Se"
+                self.assertEqual(self.month.read_bytes(), expected)
+                self.month.unlink()
+
+    def test_foreign_changes_prevent_rollback(self):
+        original = self.append().read_bytes()
+        for changed in (original + b"- SeOther", original.replace(b"Tried", b"Tweak") + b"- Se"):
+            with self.subTest(changed=changed):
+                self.month.write_bytes(original)
+                with self.interrupted_write(4, after_close=lambda: self.month.write_bytes(changed)):
+                    with self.assertRaisesRegex(OSError, "manual") as caught:
+                        self.append(entry="Second.")
+                self.assertIn("injected write failure", str(caught.exception))
+                self.assertEqual(self.month.read_bytes(), changed)
+
+    def test_rollback_failure_reports_both_errors_and_path(self):
+        original = self.append().read_bytes()
+        with self.interrupted_write(4), patch(
+            "os.ftruncate", side_effect=OSError("injected rollback failure")
+        ):
+            with self.assertRaisesRegex(OSError, "manual") as caught:
+                self.append(entry="Second.")
+        message = str(caught.exception)
+        self.assertIn(str(self.month), message)
+        self.assertIn("injected write failure", message)
+        self.assertIn("injected rollback failure", message)
+        self.assertEqual(self.month.read_bytes(), original + b"- Se")
+        self.assertFalse(list(self.logs.glob("*.lock")))
+
+    def test_lock_cleanup_failure_preserves_completed_entry(self):
+        original = self.append().read_bytes()
+        with patch.object(Path, "unlink", side_effect=OSError("lock cleanup failed")):
+            with self.assertRaisesRegex(OSError, "written"):
+                self.append(entry="Second.")
+        self.assertEqual(self.month.read_bytes(), original + b"- Second.\n")
+        self.assertTrue((self.logs / ".logs-2026-12.lock").exists())
 
     def test_overlapping_writers_retry_only_for_the_same_month(self):
         original_open = Path.open
