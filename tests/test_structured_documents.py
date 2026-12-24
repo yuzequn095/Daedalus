@@ -114,6 +114,7 @@ class InitializationTests(unittest.TestCase):
             "/drafts/",
             "/logs/.logs-[0-9][0-9][0-9][0-9]-[0-9][0-9].lock",
             "/decisions/.decisions-write.lock",
+            "/knowledge/.knowledge-write.lock",
         ])
         overview = (self.root / "OVERVIEW.md").read_text(encoding="utf-8")
         self.assertIn("default retrieval", overview)
@@ -128,10 +129,15 @@ class InitializationTests(unittest.TestCase):
             "memory/drafts/example.md",
             "memory/logs/.logs-2026-12.lock",
             "memory/decisions/.decisions-write.lock",
+            "memory/knowledge/.knowledge-write.lock",
         ]
         tracked = [
             "memory/logs/2026/logs-2026-12.md",
             "memory/decisions/example.yaml",
+            "memory/knowledge/example.md",
+            "memory/knowledge/tool/KNOWLEDGE.md",
+            "memory/knowledge/tool/.knowledge-write.lock",
+            "memory/knowledge/other.lock",
             "memory/logs/.logs-2026-1.lock",
             "memory/logs/.logs-YYYY-MM.lock",
             "memory/logs/2026/.logs-2026-12.lock",
