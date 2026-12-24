@@ -136,7 +136,7 @@ Review and retirement are explicit. This schema has no `expires_on`, `expires_wh
 
 ### Logs
 
-Logs preserve the path to an outcome, including explorations that ended without a conclusion, attempts, results and blockers. They help another agent resume work. Check `STATE.md` for current progress, Decisions for applicable choices and their rationale, and Design for detailed proposals. An older entry shows what was known at the time. Verify that it still applies. Age alone never triggers deletion or lower priority.
+Logs preserve the path to an outcome, including explorations that ended without a conclusion, attempts, results and blockers. They help another agent resume work. Check `STATE.md` for current progress, Decisions for applicable choices and their rationale, and Design for detailed proposals. An older entry shows what was known at the time. Verify that it still applies. The storage layer preserves historical entries regardless of age. Time-based retrieval and ranking policies remain open for future research.
 
 The choices below define how to record an event. The [maintenance approaches](#implementation-approaches) compare who writes and checks it.
 
