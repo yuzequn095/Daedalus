@@ -165,7 +165,7 @@ This example illustrates an exploration and a later correction.
 
 ## Implementation Approaches
 
-Each example adds today's activity to the monthly log. For the log workflows compared here, this iteration implements template initialization in A. The trade-offs are hypotheses to evaluate, and future experiments may combine approaches.
+Each example adds today's activity to the monthly log. Logs now combine template initialization from A with explicit appends from C. The caller chooses what to record and supplies the recording date. The trade-offs remain hypotheses to evaluate.
 
 ### A. Template-Based Initialization
 
@@ -200,11 +200,11 @@ flowchart LR
 
 ### C. Tool-Based Memory Operations
 
-**Overview.** The agent supplies today's event to `log_append()`. The tool reads the authoritative monthly log, locates or creates the date section, checks the entry and writes Markdown. A design edit could use `design_replace()`.
+**Overview.** The agent supplies today's event to `append_log()`. The tool checks the entry and the target month, then appends to the last day or starts a later section in the authoritative Markdown log. A design edit could use `design_replace()`.
 
 ```mermaid
 flowchart LR
-    A[Agent calls log_append] --> B[Tool reads log and locates date]
+    A[Agent calls append_log] --> B[Tool checks the target month and date]
     B --> C{Entry valid?}
     C -->|Yes| D[Tool appends Markdown]
     C -->|No| E[Return issue to agent]
