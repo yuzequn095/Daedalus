@@ -72,6 +72,10 @@ flowchart LR
     mem --- ignore[".gitignore"]
     mem -.- evidence["evidence/"]
     mem -.- knowledge["knowledge/"]
+    knowledge -.- note["name.md"]
+    knowledge -.- folder["name/"]
+    folder -.- entry["KNOWLEDGE.md"]
+    folder -.- resources("Optional resources")
     mem -.- drafts["drafts/ (local only)"]
 ```
 
@@ -85,7 +89,7 @@ flowchart LR
 | `memory/decisions/` | Record cross-topic technical choices, collaboration practices and temporary development strategies as [decisions](#decisions). | Initialize `decisions-rules.md`. Add decisions as made. |
 | `memory/logs/` | Keep [logs](#logs) in `YYYY/logs-YYYY-MM.md` under daily `YYYY-MM-DD` headings. | Initialize `logs-rules.md`. Create the year directory and monthly file on the first entry. |
 | `memory/evidence/` | Preserve traceable raw experiment and verification materials. Link them from design conclusions. Reference large artifacts externally and keep sensitive data out of public repositories. | When evidence needs preserving |
-| `memory/knowledge/` | Capture verified, reusable test methods, tool usage, environment fixes and operating procedures with their conditions of use. | Once a practice is verified |
+| `memory/knowledge/` | Store reusable [knowledge](#knowledge) in `<name>.md` or `<name>/KNOWLEDGE.md` with optional resources. | Add an entry when needed. |
 | `memory/drafts/` | Keep temporary replies, mocks and drafts local. | Only for local work in progress |
 
 Keep requirements and constraints in the topic design. Record hypotheses, results and reasons for failure in the relevant approach, comparison or appendix. This avoids separate `requirements/` and `experiments/` trees.
@@ -162,6 +166,47 @@ This example illustrates an exploration and a later correction.
 
 - Corrected the 2026-12-23 hypothesis after reproducing the failure with both LF and CRLF. A missing field caused it.
 ```
+
+### Knowledge
+
+Knowledge captures a lesson or procedure that another agent can find and use independently. Describe the conditions that matter, such as the tool version, environment or symptom. Separate observations from verified conclusions. For example, a timeout on one runner is an observation. If you verified that increasing a specific limit fixed it, include the limit and the test you repeated.
+
+Keep project proposals in Design and formal choices in Decisions. Knowledge can explain how to reproduce a test, diagnose a failure or use a tool. Keep closely related steps together when they solve one problem.
+
+| Organization | Trade-off |
+|---|---|
+| One document per domain | Easy to browse initially, but unrelated advice becomes harder to find and cite as the document grows. |
+| One file per entry | A short note is easy to read and revise. Separate supporting files can lose their connection to the note. |
+| One folder per entry | Scripts, configurations, templates and examples travel with the instructions. A folder adds little value to a short note on its own. |
+
+Both entry forms can coexist. A standalone note lives at `memory/knowledge/<name>.md`. In `memory/knowledge/<name>/`, only `KNOWLEDGE.md` is an entry. Other files, including Markdown examples and files in subdirectories, are resources. Storage leaves them untouched and never runs scripts.
+
+Each entry starts with YAML front matter between two `---` lines, followed by free-form Markdown in UTF-8.
+
+| Field | Required | Meaning |
+|---|---|---|
+| `id` | Yes | Non-empty string unique among the project's Knowledge entries, independent of the path. |
+| `title` | Yes | Non-empty string naming the topic. |
+| `description` | Yes | Non-empty string describing a situation, symptom or goal a reader can recognize before knowing the solution. |
+| `status` | Yes | `active` means the entry has yet to be retired. Check its applicability before use. An `inactive` entry remains readable. The caller sets the status explicitly. Entries never expire automatically. |
+| `references` | No | List of mappings with non-empty `relation` and `target` strings. Each points from this entry to a stable ID or a document path relative to the entry. |
+
+For example, a short note in `report-tests.md` can describe how to record one test run in a designated design document.
+
+```markdown
+---
+id: KNW-report-tests
+title: Record a test run in a design document
+description: Use after a test run when the caller has named the design document and section to update.
+status: active
+---
+Confirm the target section and compare the run's inputs with the design's test conditions.
+Summarize the result there, link the raw evidence and review the diff for unrelated edits.
+```
+
+To turn the note into a standard operating procedure, move it to `report-tests/KNOWLEDGE.md` and place a reviewed `summarize.py` beside it. The author can add a command such as `python summarize.py run.json` to the body and explain how to verify the generated summary against the raw results before editing the designated section.
+
+Cite the stable ID and keep it when renaming, moving or converting the entry. Review relative links after a move because paths can change even when the ID stays the same. An agent decides whether to revise a passage, create another entry or retire one. Git tracks edits. Knowledge allows in-place revisions without requiring a successor or an append-only history.
 
 ## Implementation Approaches
 
