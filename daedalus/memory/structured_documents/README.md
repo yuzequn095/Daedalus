@@ -25,7 +25,7 @@ print(result.pending, result.created, result.skipped, result.conflicts)
 Install the optional Decisions dependency from the source root.
 
 ```sh
-python -m pip install -r daedalus/memory/structured_documents/requirements-decisions.txt
+python -m pip install -r daedalus/memory/structured_documents/decisions/requirements.txt
 ```
 
 Run this example in an initialized project where Python can import Daedalus and the Decisions dependency is installed. Use a temporary project to try it out, since it writes a real decision record in the current project.

@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import date as Date
 from pathlib import Path
 
-from . import _check_path
+from .. import _check_path
 
 
 _LOGS = "memory/logs"

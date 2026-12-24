@@ -6,16 +6,16 @@ from importlib.resources import files
 from pathlib import Path
 
 
-_TARGETS = (
-    "README.md",
-    "AGENTS.md",
-    "OVERVIEW.md",
-    "memory/STATE.md",
-    "memory/design/design-rules.md",
-    "memory/decisions/decisions-rules.md",
-    "memory/logs/logs-rules.md",
-    "memory/.gitignore",
-)
+_TEMPLATE_DIRS = {
+    "README.md": "templates",
+    "AGENTS.md": "templates",
+    "OVERVIEW.md": "templates",
+    "memory/STATE.md": "templates",
+    "memory/design/design-rules.md": "templates",
+    "memory/decisions/decisions-rules.md": "decisions",
+    "memory/logs/logs-rules.md": "logs",
+    "memory/.gitignore": "templates",
+}
 
 
 @dataclass
@@ -58,9 +58,10 @@ def initialize(project_root: str | Path, *, dry_run: bool = False) -> Initializa
         result.conflicts["."] = f"expected an existing project directory at {root}"
         return result
 
-    templates = files(__package__) / "templates"
+    # Read resources from the parent package without importing optional dependencies.
+    package = files(__package__)
     contents = {}
-    for relative in _TARGETS:
+    for relative, directory in _TEMPLATE_DIRS.items():
         target = root / relative
         try:
             if _check_path(root, relative):
@@ -70,7 +71,7 @@ def initialize(project_root: str | Path, *, dry_run: bool = False) -> Initializa
                         raise ValueError("merge the /drafts/ rule into the existing file")
                 result.skipped.append(relative)
             else:
-                template = templates / (target.name + ".tmpl")
+                template = package / directory / (target.name + ".tmpl")
                 contents[relative] = template.read_text(encoding="utf-8")
         except (OSError, ValueError) as error:
             result.conflicts[relative] = str(error)

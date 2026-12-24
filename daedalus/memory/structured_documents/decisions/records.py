@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import yaml
 
-from . import _check_path
+from .. import _check_path
 
 
 _DIRECTORY = "memory/decisions"
