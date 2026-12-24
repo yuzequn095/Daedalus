@@ -67,7 +67,8 @@ flowchart LR
     decisions -.- choices("Decision records")
     mem --- logs["logs/"]
     logs --- logRules["logs-rules.md"]
-    logs -.- month["logs-YYYY-MM.md"]
+    logs -.- year["YYYY/"]
+    year -.- month["logs-YYYY-MM.md"]
     mem --- ignore[".gitignore"]
     mem -.- evidence["evidence/"]
     mem -.- knowledge["knowledge/"]
@@ -82,7 +83,7 @@ flowchart LR
 | `memory/STATE.md` | Summarize current focus, progress, next steps, open questions and last update. Leave unknown facts blank. | Initialization |
 | `memory/design/` | Maintain one living document per topic, editing sections and leaving version history to Git. | Initialize `design-rules.md`. Add topics as needed. |
 | `memory/decisions/` | Record cross-topic technical choices, collaboration practices and temporary development strategies as [decisions](#decisions). | Initialize `decisions-rules.md`. Add decisions as made. |
-| `memory/logs/` | Record activity in `logs-YYYY-MM.md` under daily `YYYY-MM-DD` headings. Use short bullets distinguishing discussions, proposals, decisions and completed work. | Initialize `logs-rules.md`. Start each month on its first meaningful activity. |
+| `memory/logs/` | Keep [logs](#logs) in `YYYY/logs-YYYY-MM.md` under daily `YYYY-MM-DD` headings. | Initialize `logs-rules.md`. Create the year directory and monthly file on the first entry. |
 | `memory/evidence/` | Preserve traceable raw experiment and verification materials. Link them from design conclusions. Reference large artifacts externally and keep sensitive data out of public repositories. | When evidence needs preserving |
 | `memory/knowledge/` | Capture verified, reusable test methods, tool usage, environment fixes and operating procedures with their conditions of use. | Once a practice is verified |
 | `memory/drafts/` | Keep temporary replies, mocks and drafts local. | Only for local work in progress |
@@ -132,6 +133,35 @@ Read each reference with the current record as its subject. Use `based_on` for a
 Clarify wording in place when the decision's meaning stays the same. For a substantive change, create an active record with a new ID in a new file. In the same change, add `supersedes` to the new record pointing to the old ID and set the old record's status to `inactive`. Preserve the old decision, rationale, date and references. To trace the old record forward, find the record whose `supersedes` points to it. Derive `superseded_by` from that reference.
 
 Review and retirement are explicit. This schema has no `expires_on`, `expires_when` or `review_when` fields or automatic expiry.
+
+### Logs
+
+Logs preserve the path to an outcome, including explorations that ended without a conclusion, attempts, results and blockers. They help another agent resume work. Check `STATE.md` for current progress, Decisions for applicable choices and their rationale, and Design for detailed proposals. An older entry shows what was known at the time. Verify that it still applies. Age alone never triggers deletion or lower priority.
+
+The choices below define how to record an event. The [maintenance approaches](#implementation-approaches) compare who writes and checks it.
+
+| Question | Options and trade-offs | Choice |
+|---|---|---|
+| How to express an event? | Natural-language Markdown is quick to write and read but harder to classify. Fixed Markdown tags aid filtering but force a category. YAML supports structured queries but adds fields to maintain. | Logs are written often and read selectively. Use short Markdown bullets with precise verbs such as discussed, proposed, confirmed, ran and verified. |
+| Where to put each month? | A flat directory has shorter paths but grows crowded. Year directories group related months at the cost of one path level. | Group by year and keep the existing monthly filenames. |
+| What to cite? | Date anchors are stable but can cover several events. Per-entry IDs give precision but add bookkeeping. On-demand IDs reduce that work but require choosing which events get one. | Cite the date by default. Link the original design, decision, PR or evidence within a bullet for finer detail. |
+| How to correct the record? | Rewriting can simplify the account but obscures earlier understanding. Appending preserves both versions but readers must follow the correction. | Append on the recording day. For late reports and corrections, identify the earlier date and explain what was missing or changed. |
+
+Store one UTF-8 Markdown file per month at `memory/logs/YYYY/logs-YYYY-MM.md`. Use an English month heading and a section for each project-local recording date. Append one natural-language line prefixed with `- ` at a time. Cite the daily heading, for example `logs-2026-12.md#2026-12-23`. Entries need no numbers, line references or fixed event tags.
+
+This example illustrates an exploration and a later correction.
+
+```markdown
+# December 2026
+
+## 2026-12-23
+
+- Tried a smaller parser fixture and suspected that line endings caused the failure.
+
+## 2026-12-24
+
+- Corrected the 2026-12-23 hypothesis after reproducing the failure with both LF and CRLF. A missing field caused it.
+```
 
 ## Implementation Approaches
 

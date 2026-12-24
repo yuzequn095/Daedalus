@@ -68,7 +68,7 @@ class DecisionTests(unittest.TestCase):
             "references": [
                 {"relation": "based_on", "target": "../design/cli.md#constraints"},
                 {"relation": "led_to", "target": "DEC-another"},
-                {"relation": "recorded_in", "target": "../logs/logs-2026-12.md"},
+                {"relation": "recorded_in", "target": "../logs/2026/logs-2026-12.md"},
                 {"relation": "related_to", "target": "DEC-context"},
             ],
         }
