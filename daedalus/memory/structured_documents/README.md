@@ -25,7 +25,7 @@ print(result.pending, result.created, result.skipped, result.conflicts)
 Install the optional Decisions dependency from the source root.
 
 ```sh
-python -m pip install -r daedalus/memory/structured_documents/requirements-decisions.txt
+python -m pip install -r daedalus/memory/structured_documents/decisions/requirements.txt
 ```
 
 Run this example in an initialized project where Python can import Daedalus and the Decisions dependency is installed. Use a temporary project to try it out, since it writes a real decision record in the current project.
@@ -42,5 +42,19 @@ print(load_decision(".", record["id"])["decision"])
 ```
 
 When a choice changes, call `supersede_decision(".", old_id, new_record)` with the previous ID and the new content. Replacement updates two files. If interrupted, check both records and confirm the writer has stopped before removing a stale `.decisions-write.lock`.
+
+## Project logs
+
+Run this example in an initialized temporary project where Python can import Daedalus. Logs use only the standard library. Pass the project's local recording date and one line of text without a bullet prefix.
+
+```python
+from daedalus.memory.structured_documents.logs import append_log
+
+append_log(".", date="2026-12-23", entry="Tested a smaller parser fixture.")
+```
+
+This appends one bullet to `memory/logs/2026/logs-2026-12.md`. For corrections, use the recording date and mention the earlier date in the text. If a writer holds the monthly lock, retry after it finishes. Migrate any flat file for the same month before appending.
+
+## Tests
 
 Run the tests from the source root with `python -m unittest discover -s tests -v`.

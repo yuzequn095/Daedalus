@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import UUID
 
-from daedalus.memory.structured_documents import decisions, initialize
+from daedalus.memory.structured_documents import initialize
 from daedalus.memory.structured_documents.decisions import (
     create_decision,
     load_decision,
@@ -68,7 +68,7 @@ class DecisionTests(unittest.TestCase):
             "references": [
                 {"relation": "based_on", "target": "../design/cli.md#constraints"},
                 {"relation": "led_to", "target": "DEC-another"},
-                {"relation": "recorded_in", "target": "../logs/logs-2026-12.md"},
+                {"relation": "recorded_in", "target": "../logs/2026/logs-2026-12.md"},
                 {"relation": "related_to", "target": "DEC-context"},
             ],
         }
@@ -249,7 +249,10 @@ class DecisionTests(unittest.TestCase):
             self.assertTrue(new_path.is_file())
             raise OSError("injected replacement failure")
 
-        with patch.object(decisions.os, "replace", side_effect=fail_after_create):
+        with patch(
+            "daedalus.memory.structured_documents.decisions.records.os.replace",
+            side_effect=fail_after_create,
+        ):
             with self.assertRaisesRegex(OSError, "injected replacement failure"):
                 supersede_decision(self.root, old["id"], RUST, filename="rust.yaml")
         self.assertEqual(self.snapshot(), before)

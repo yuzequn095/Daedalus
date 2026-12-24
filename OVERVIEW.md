@@ -23,7 +23,7 @@ Follow the [Decision Maintenance Rules](./memory/decisions/decisions-rules.md) f
 
 Refer to [Log Maintenance Rules](./memory/logs/logs-rules.md) when creating or updating logs.
 
-- [December 2026](./memory/logs/logs-2026-12.md)
+- [December 2026](./memory/logs/2026/logs-2026-12.md)
 
 ## Optional Materials
 
