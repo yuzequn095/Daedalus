@@ -13,6 +13,8 @@ Replace `.` with any existing project directory. Preview lists missing files as 
 
 A conflict returns a nonzero exit code. Resolve path conflicts or merge a missing `/drafts/` rule manually and rerun. Preflight conflicts prevent writes. An I/O failure during creation can leave earlier files in place.
 
+For existing projects, copy any missing lock rules from the [ignore template](./templates/.gitignore.tmpl) into `memory/.gitignore`. Initialization preserves your existing rules.
+
 ```python
 from daedalus.memory.structured_documents import initialize
 
@@ -53,7 +55,19 @@ from daedalus.memory.structured_documents.logs import append_log
 append_log(".", date="2026-12-23", entry="Tested a smaller parser fixture.")
 ```
 
-This appends one bullet to `memory/logs/2026/logs-2026-12.md`. For corrections, use the recording date and mention the earlier date in the text. If a writer holds the monthly lock, retry after it finishes. Migrate any flat file for the same month before appending.
+This appends one bullet to `memory/logs/2026/logs-2026-12.md`. For corrections, use the recording date and mention the earlier date in the text. Migrate any flat file for the same month before appending.
+
+### Recovering an interrupted append
+
+If a live writer holds the monthly lock, leave it in place and retry after the writer finishes. Lock age alone cannot establish that a writer has stopped.
+
+After an interruption or missing confirmation, pause writes to that month, confirm the original process has stopped and compare the file's tail with the intended event.
+
+- If the entry is **complete**, keep it and skip the retry. Repeating the call would add another entry.
+- If the entry is **missing**, retry once the file is consistent and the stale lock is cleared.
+- If the entry is **partial**, back up the file before repairing only the bytes you can attribute to the failed append. If uncertain, stop and report the discrepancy.
+
+Remove only the confirmed stale `memory/logs/.logs-YYYY-MM.lock` for that month after verifying the file is consistent.
 
 ## Tests
 

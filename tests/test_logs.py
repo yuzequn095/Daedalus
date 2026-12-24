@@ -307,6 +307,19 @@ class LogTests(unittest.TestCase):
         self.assertEqual(self.month.read_bytes(), original + b"- Second.\n")
         self.assertTrue((self.logs / ".logs-2026-12.lock").exists())
 
+    def test_stale_lock_blocks_only_its_month_until_manual_recovery(self):
+        lock = self.logs / ".logs-2026-12.lock"
+        lock.write_bytes(b"existing lock")
+        with self.assertRaises(FileExistsError) as caught:
+            self.append()
+        self.assertIn(str(lock), str(caught.exception))
+        self.assertIn("README.md#recovering-an-interrupted-append", str(caught.exception))
+        self.assertTrue(self.append("2027-01-01").exists())
+        self.assertEqual(lock.read_bytes(), b"existing lock")
+        self.assertFalse(self.month.exists())
+        lock.unlink()
+        self.assertEqual(self.append().read_bytes().count(b"- Tried"), 1)
+
     def test_overlapping_writers_retry_only_for_the_same_month(self):
         original_open = Path.open
 

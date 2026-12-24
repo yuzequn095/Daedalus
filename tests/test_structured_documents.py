@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -106,14 +107,50 @@ class InitializationTests(unittest.TestCase):
             self.assertIn("merge", result.conflicts["memory/.gitignore"])
             self.assertEqual(self.snapshot(), before)
 
-    def test_drafts_are_local_only(self):
+    def test_ignore_rules_cover_drafts_and_runtime_locks(self):
         initialize(self.root)
         ignore = self.root / "memory/.gitignore"
-        self.assertEqual(ignore.read_text(encoding="utf-8").splitlines(), ["/drafts/"])
+        self.assertEqual(ignore.read_text(encoding="utf-8").splitlines(), [
+            "/drafts/",
+            "/logs/.logs-[0-9][0-9][0-9][0-9]-[0-9][0-9].lock",
+            "/decisions/.decisions-write.lock",
+        ])
         overview = (self.root / "OVERVIEW.md").read_text(encoding="utf-8")
         self.assertIn("default retrieval", overview)
         self.assertNotIn("](./memory/drafts", overview)
         self.assertFalse((self.root / "memory/drafts").exists())
+
+    @unittest.skipUnless(shutil.which("git"), "Git is required to check ignore patterns")
+    def test_git_ignores_only_drafts_and_matching_lock_paths(self):
+        initialize(self.root)
+        subprocess.run(["git", "init", "--quiet"], cwd=self.root, check=True)
+        ignored = [
+            "memory/drafts/example.md",
+            "memory/logs/.logs-2026-12.lock",
+            "memory/decisions/.decisions-write.lock",
+        ]
+        tracked = [
+            "memory/logs/2026/logs-2026-12.md",
+            "memory/decisions/example.yaml",
+            "memory/logs/.logs-2026-1.lock",
+            "memory/logs/.logs-YYYY-MM.lock",
+            "memory/logs/2026/.logs-2026-12.lock",
+            "memory/decisions/other.lock",
+            "other.lock",
+        ]
+        for relative in ignored + tracked:
+            path = self.root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        result = subprocess.run(
+            ["git", "-c", f"core.excludesFile={os.devnull}", "check-ignore", "--no-index",
+             *ignored, *tracked],
+            cwd=self.root,
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+        self.assertEqual(result.stdout.splitlines(), ignored)
 
     def test_missing_or_invalid_root(self):
         path = self.root / "missing"

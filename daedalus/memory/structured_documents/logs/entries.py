@@ -146,7 +146,11 @@ def _month_lock(path: Path):
     try:
         path.touch(exist_ok=False)
     except FileExistsError:
-        raise FileExistsError(f"log lock exists at {path}. Retry after the writer finishes.") from None
+        raise FileExistsError(
+            f"Log lock exists at {path}. Retry after the writer finishes. "
+            "For an interrupted writer, see "
+            "daedalus/memory/structured_documents/README.md#recovering-an-interrupted-append"
+        ) from None
     failure = None
     try:
         yield
