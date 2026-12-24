@@ -24,7 +24,7 @@ print(result.pending, result.created, result.skipped, result.conflicts)
 
 ## Decision records
 
-Install the optional Decisions dependency from the source root.
+Install the optional PyYAML dependency shared by Decisions and Knowledge from the source root.
 
 ```sh
 python -m pip install -r daedalus/memory/structured_documents/decisions/requirements.txt
@@ -74,6 +74,32 @@ After an interruption or missing confirmation, pause writes to that month, confi
 - If the entry is **partial**, back up the file before repairing only the bytes you can attribute to the failed append. If uncertain, stop and report the discrepancy.
 
 Remove only the confirmed stale `memory/logs/.logs-YYYY-MM.lock` for that month after verifying the file is consistent.
+
+## Project knowledge
+
+Use the [PyYAML installation command](#decision-records) above. Run this example once in an initialized temporary project where Python can import Daedalus.
+
+```python
+from daedalus.memory.structured_documents.knowledge import (
+    create_knowledge, load_knowledge, update_knowledge,
+)
+
+note = create_knowledge(
+    ".", "report-tests",
+    title="Record a test run",
+    description="Use when a test run has a designated design section.",
+    body="Check the target section and link the raw results.\n",
+)
+entry = load_knowledge(".", note.id)
+print(entry.path, entry.metadata["title"], entry.body)
+update_knowledge(".", entry.id, body=entry.body + "Review the diff.\n")
+```
+
+The first call creates `memory/knowledge/report-tests.md`. To start with a resource folder, pass `folder=True` when creating the entry. Place scripts, templates and examples beside `report-tests/KNOWLEDGE.md` or in its subdirectories. Storage never runs them.
+
+To convert a note, move the file to the folder's `KNOWLEDGE.md`, keep its ID and check relative links. Lookup scans both layouts by ID. To retire an entry, call `update_knowledge(".", entry.id, status="inactive")`. You can still load it. Editing metadata rewrites the YAML formatting. Body-only edits preserve the original front matter.
+
+Creating entries requires a filesystem that supports hard links to publish a complete file without overwriting an existing one. If a write is interrupted, confirm the writer has stopped and inspect the entry before removing a stale `memory/knowledge/.knowledge-write.lock`.
 
 ## Tests
 
