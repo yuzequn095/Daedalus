@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -14,9 +15,10 @@ EXPECTED = {
     "AGENTS.md",
     "OVERVIEW.md",
     "memory/STATE.md",
-    "memory/design/design-rules.md",
-    "memory/decisions/decisions-rules.md",
-    "memory/logs/logs-rules.md",
+    "memory/design/design-guide.md",
+    "memory/decisions/decisions-guide.md",
+    "memory/logs/logs-guide.md",
+    "memory/knowledge/knowledge-guide.md",
     "memory/.gitignore",
 }
 
@@ -57,7 +59,7 @@ class InitializationTests(unittest.TestCase):
         self.assertTrue(all(data for data, _ in before.values()))
         self.assertEqual(
             {p.relative_to(self.root).as_posix() for p in self.root.rglob("*") if p.is_dir()},
-            {"memory", "memory/design", "memory/decisions", "memory/logs"},
+            {"memory", "memory/design", "memory/decisions", "memory/logs", "memory/knowledge"},
         )
         second = initialize(self.root)
         self.assertEqual(set(second.skipped), EXPECTED)
@@ -67,7 +69,9 @@ class InitializationTests(unittest.TestCase):
     def test_custom_documents_and_ignore_file_survive(self):
         custom = {
             "AGENTS.md": "Local instructions",
+            "OVERVIEW.md": "Custom navigation",
             "memory/STATE.md": "Custom status",
+            "memory/knowledge/knowledge-guide.md": "Local format",
             "memory/.gitignore": "# Keep this\n/cache/\n/drafts/\n",
         }
         for name, content in custom.items():
@@ -107,56 +111,32 @@ class InitializationTests(unittest.TestCase):
             self.assertIn("merge", result.conflicts["memory/.gitignore"])
             self.assertEqual(self.snapshot(), before)
 
-    def test_ignore_rules_cover_drafts_and_runtime_locks(self):
+    def test_navigation_links_to_generated_files(self):
         initialize(self.root)
-        ignore = self.root / "memory/.gitignore"
-        self.assertEqual(ignore.read_text(encoding="utf-8").splitlines(), [
-            "/drafts/",
-            "/logs/.logs-[0-9][0-9][0-9][0-9]-[0-9][0-9].lock",
-            "/decisions/.decisions-write.lock",
-            "/knowledge/.knowledge-write.lock",
-        ])
-        overview = (self.root / "OVERVIEW.md").read_text(encoding="utf-8")
-        self.assertIn("default retrieval", overview)
-        self.assertNotIn("](./memory/drafts", overview)
-        self.assertFalse((self.root / "memory/drafts").exists())
+        for name in ("AGENTS.md", "OVERVIEW.md"):
+            body = (self.root / name).read_text(encoding="utf-8")
+            targets = {Path(link).as_posix() for link in re.findall(r"\]\(([^)]+)\)", body)}
+            self.assertLessEqual(targets, EXPECTED)
+            if name == "AGENTS.md":
+                self.assertIn("OVERVIEW.md", targets)
+            else:
+                self.assertIn("memory/STATE.md", targets)
+                self.assertLessEqual({p for p in EXPECTED if p.endswith("-guide.md")}, targets)
 
     @unittest.skipUnless(shutil.which("git"), "Git is required to check ignore patterns")
-    def test_git_ignores_only_drafts_and_matching_lock_paths(self):
+    def test_git_ignores_local_drafts_but_keeps_project_files(self):
         initialize(self.root)
         subprocess.run(["git", "init", "--quiet"], cwd=self.root, check=True)
-        ignored = [
-            "memory/drafts/example.md",
-            "memory/logs/.logs-2026-12.lock",
-            "memory/decisions/.decisions-write.lock",
-            "memory/knowledge/.knowledge-write.lock",
-        ]
-        tracked = [
-            "memory/logs/2026/logs-2026-12.md",
-            "memory/decisions/example.yaml",
-            "memory/knowledge/example.md",
-            "memory/knowledge/tool/KNOWLEDGE.md",
-            "memory/knowledge/tool/.knowledge-write.lock",
-            "memory/knowledge/other.lock",
-            "memory/logs/.logs-2026-1.lock",
-            "memory/logs/.logs-YYYY-MM.lock",
-            "memory/logs/2026/.logs-2026-12.lock",
-            "memory/decisions/other.lock",
-            "other.lock",
-        ]
-        for relative in ignored + tracked:
-            path = self.root / relative
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.touch()
+        draft = "memory/drafts/example.md"
         result = subprocess.run(
             ["git", "-c", f"core.excludesFile={os.devnull}", "check-ignore", "--no-index",
-             *ignored, *tracked],
+             draft, "memory/design/drafts/example.md", *sorted(EXPECTED)],
             cwd=self.root,
             text=True,
             capture_output=True,
             check=True,
         )
-        self.assertEqual(result.stdout.splitlines(), ignored)
+        self.assertEqual(result.stdout.splitlines(), [draft])
 
     def test_missing_or_invalid_root(self):
         path = self.root / "missing"
@@ -171,10 +151,10 @@ class InitializationTests(unittest.TestCase):
         (self.root / "memory/logs").touch()
         before = self.snapshot()
         result = initialize(self.root)
-        self.assertEqual(set(result.conflicts), {"README.md", "memory/logs/logs-rules.md"})
+        self.assertEqual(set(result.conflicts), {"README.md", "memory/logs/logs-guide.md"})
         command = self.cli()
         self.assertNotEqual(command.returncode, 0)
-        self.assertIn("conflict: memory/logs/logs-rules.md", command.stderr)
+        self.assertIn("conflict: memory/logs/logs-guide.md", command.stderr)
         self.assertEqual(self.snapshot(), before)
 
     def test_redirect_outside_root(self):
@@ -189,6 +169,6 @@ class InitializationTests(unittest.TestCase):
         else:
             link.symlink_to(external, target_is_directory=True)
         result = initialize(self.root)
-        self.assertIn("memory/design/design-rules.md", result.conflicts)
+        self.assertIn("memory/design/design-guide.md", result.conflicts)
         self.assertFalse(result.created)
         self.assertEqual(list(external.iterdir()), [])

@@ -1,34 +1,19 @@
 # Project Overview
 
-This document provides navigation to project documentation, development history, and other project knowledge.
+Daedalus explores infrastructure for evolving AI systems. See [project state](./memory/STATE.md) for current work and open questions.
 
-See [Project State](./memory/STATE.md) for current work, progress and open questions.
+## Research and Development
 
-## Design
-
-[memory/design/](./memory/design/) contains research and design documents, including architectural concepts, proposed approaches, and evolving technical decisions.
-
-- [Design Maintenance Rules](./memory/design/design-rules.md)
-- [Memory Architecture](./memory/design/memory/memory-overview.md)
+- [Memory Architecture](./memory/design/memory/memory-overview.md) and [Structured Documents](./memory/design/memory/memory-structured-documents.md)
 - [Model & Agent Integration](./memory/design/integration/integration-overview.md)
-- [Using the memory initializer](./daedalus/memory/structured_documents/README.md)
+- [Using the memory initializer](./daedalus/memory/structured_documents/README.md#initialization)
+- [December 2026 development log](./memory/logs/2026/logs-2026-12.md)
 
-## Decisions
+## Project Memory
 
-Follow the [Decision Maintenance Rules](./memory/decisions/decisions-rules.md) for cross-topic technical choices, collaboration practices and temporary development strategies.
+- [Design guide](./memory/design/design-guide.md) for evolving proposals and experiments
+- [Decisions guide](./memory/decisions/decisions-guide.md) for choices and their rationale
+- [Logs guide](./memory/logs/logs-guide.md) for dated activity
+- [Knowledge guide](./memory/knowledge/knowledge-guide.md) for reusable lessons and procedures
 
-## Logs
-
-[memory/logs/](./memory/logs/) contains chronological records of project discussions, decisions, development activities, and milestones.
-
-Refer to [Log Maintenance Rules](./memory/logs/logs-rules.md) when creating or updating logs.
-
-- [December 2026](./memory/logs/2026/logs-2026-12.md)
-
-## Optional Materials
-
-Use `memory/evidence/` for traceable raw results and link them from design conclusions. Reference large artifacts externally when appropriate. Keep sensitive data out of public repositories.
-
-Look in `memory/knowledge/<name>.md` or `memory/knowledge/<name>/KNOWLEDGE.md` for reusable lessons and procedures. Check the description for a matching symptom, environment or goal, then verify that the guidance applies to your task.
-
-Keep temporary replies, mocks and drafts local in `memory/drafts/`. Exclude them from Git, the formal index and default retrieval. Never promote them automatically.
+Evidence can sit beside a conclusion, in `memory/evidence/` or at an external link. Check for sensitive information before sharing. Keep local drafts in `memory/drafts/`.

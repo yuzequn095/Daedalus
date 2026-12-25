@@ -6,16 +6,17 @@ from importlib.resources import files
 from pathlib import Path
 
 
-_TEMPLATE_DIRS = {
-    "README.md": "templates",
-    "AGENTS.md": "templates",
-    "OVERVIEW.md": "templates",
-    "memory/STATE.md": "templates",
-    "memory/design/design-rules.md": "templates",
-    "memory/decisions/decisions-rules.md": "decisions",
-    "memory/logs/logs-rules.md": "logs",
-    "memory/.gitignore": "templates",
-}
+_TARGETS = (
+    "README.md",
+    "AGENTS.md",
+    "OVERVIEW.md",
+    "memory/STATE.md",
+    "memory/.gitignore",
+    "memory/design/design-guide.md",
+    "memory/decisions/decisions-guide.md",
+    "memory/logs/logs-guide.md",
+    "memory/knowledge/knowledge-guide.md",
+)
 
 
 @dataclass
@@ -28,7 +29,7 @@ class InitializationResult:
     conflicts: dict[str, str] = field(default_factory=dict)
 
 
-def _check_path(root: Path, relative: str, *, directory: bool = False) -> bool:
+def _check_path(root: Path, relative: str) -> bool:
     """Check whether a target exists, rejecting redirects and type conflicts."""
     path = root
     parts = relative.split("/")
@@ -42,7 +43,7 @@ def _check_path(root: Path, relative: str, *, directory: bool = False) -> bool:
             getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
         ):
             raise ValueError(f"refusing to follow a link or reparse point at {path}")
-        if directory or index < len(parts) - 1:
+        if index < len(parts) - 1:
             if not stat.S_ISDIR(info.st_mode):
                 raise ValueError(f"expected a directory at {path}")
         elif not stat.S_ISREG(info.st_mode):
@@ -58,10 +59,9 @@ def initialize(project_root: str | Path, *, dry_run: bool = False) -> Initializa
         result.conflicts["."] = f"expected an existing project directory at {root}"
         return result
 
-    # Read resources from the parent package without importing optional dependencies.
-    package = files(__package__)
+    templates = files(__package__) / "templates"
     contents = {}
-    for relative, directory in _TEMPLATE_DIRS.items():
+    for relative in _TARGETS:
         target = root / relative
         try:
             if _check_path(root, relative):
@@ -71,7 +71,7 @@ def initialize(project_root: str | Path, *, dry_run: bool = False) -> Initializa
                         raise ValueError("merge the /drafts/ rule into the existing file")
                 result.skipped.append(relative)
             else:
-                template = package / directory / (target.name + ".tmpl")
+                template = templates / (target.name + ".tmpl")
                 contents[relative] = template.read_text(encoding="utf-8")
         except (OSError, ValueError) as error:
             result.conflicts[relative] = str(error)
