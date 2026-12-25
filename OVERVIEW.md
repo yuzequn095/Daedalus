@@ -4,10 +4,8 @@ Daedalus explores infrastructure for evolving AI systems. See [project state](./
 
 ## Research and Development
 
-- [Memory Architecture](./memory/design/memory/memory-overview.md) and [Structured Documents](./memory/design/memory/memory-structured-documents.md)
+- [Memory Architecture](./memory/design/memory/memory-overview.md)
 - [Model & Agent Integration](./memory/design/integration/integration-overview.md)
-- [Using the memory initializer](./daedalus/memory/structured_documents/README.md#initialization)
-- [December 2026 development log](./memory/logs/2026/logs-2026-12.md)
 
 ## Project Memory
 

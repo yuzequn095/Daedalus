@@ -1,0 +1,13 @@
+id: DEC-structured-document-initialization
+title: Use template-based initialization for project memory
+decision: >-
+  Use Approach A for the current Representation and Storage experiment.
+  Daedalus provides starter documents and guides. People and agents
+  maintain the files directly.
+rationale: >-
+  We tried dedicated operations for Decisions, Logs and Knowledge (C).
+  Their checks added maintenance cost and could block unrelated work.
+  For example, one malformed Knowledge entry could prevent reading another.
+  Start with direct editing to see which problems recur before adding
+  validators (B), specialized tools (C) or generated views (D).
+status: active
