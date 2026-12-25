@@ -101,15 +101,27 @@ class InitializationTests(unittest.TestCase):
         self.assertEqual(command.returncode, 0, command.stderr)
         self.assertEqual(set(self.snapshot()), EXPECTED)
 
-    def test_missing_ignore_rule_requires_merge(self):
-        path = self.root / "memory/.gitignore"
-        path.parent.mkdir()
-        path.write_text("# /drafts/\n/cache/\n", encoding="utf-8")
+    def test_existing_ignore_files_do_not_block_initialization(self):
+        (self.root / ".gitignore").write_bytes(b"/memory/drafts/\n")
+        (self.root / "memory").mkdir()
+        (self.root / "memory/.gitignore").write_bytes(b"/cache/\n")
         before = self.snapshot()
-        for flag in (True, False):
-            result = initialize(self.root, dry_run=flag)
-            self.assertIn("merge", result.conflicts["memory/.gitignore"])
-            self.assertEqual(self.snapshot(), before)
+        missing = EXPECTED - {"memory/.gitignore"}
+
+        preview = initialize(self.root, dry_run=True)
+        self.assertEqual(preview.conflicts, {})
+        self.assertEqual(set(preview.pending), missing)
+        self.assertEqual(preview.skipped, ["memory/.gitignore"])
+        self.assertFalse(preview.created)
+        self.assertEqual(self.snapshot(), before)
+
+        result = initialize(self.root)
+        self.assertEqual(result.conflicts, {})
+        self.assertEqual(set(result.created), missing)
+        self.assertEqual(result.skipped, ["memory/.gitignore"])
+        after = self.snapshot()
+        self.assertEqual(after.keys() - before.keys(), missing)
+        self.assertEqual({name: after[name] for name in before}, before)
 
     def test_navigation_links_to_generated_files(self):
         initialize(self.root)

@@ -65,10 +65,6 @@ def initialize(project_root: str | Path, *, dry_run: bool = False) -> Initializa
         target = root / relative
         try:
             if _check_path(root, relative):
-                if target.name == ".gitignore":
-                    rules = target.read_text(encoding="utf-8-sig").splitlines()
-                    if "/drafts/" not in rules:
-                        raise ValueError("merge the /drafts/ rule into the existing file")
                 result.skipped.append(relative)
             else:
                 template = templates / (target.name + ".tmpl")
