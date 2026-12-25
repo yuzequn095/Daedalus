@@ -1,0 +1,12 @@
+id: DEC-gateway-access
+title: Keep model and agent access independent within Gateway
+decision: >-
+  Use Gateway as the shared entry point for direct model calls and agent
+  sessions. Develop and test each integration independently and preserve
+  the capabilities specific to each model or agent.
+rationale: >-
+  A direct caller can supply context and choose a model endpoint. An agent
+  can manage its own context, tools and provider. Requiring both to use
+  the same request and response format would hide session controls or
+  force direct callers to adopt an agent lifecycle.
+status: active

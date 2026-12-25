@@ -20,7 +20,7 @@ Read down either column to follow a path from model to result. Read across a row
 | 04 Deployment | Where do inference and task execution run? | AWS runs inference. The caller runs locally. | A self-hosted GPU server runs inference. Codex runs locally. |
 | 05 Service provider | Who supplies the model endpoint? | Amazon Bedrock | We operate the endpoint |
 | 06 Model API | How does the model client request inference? | Bedrock Converse | Responses API served by vLLM |
-| 07 Authentication | How does the client authenticate to that endpoint? | [AWS credentials](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html) | An API key configured for the model endpoint |
+| 07 Authentication | How does the client authenticate to that endpoint? | [AWS credentials](https://docs.aws.amazon.com/sdkref/latest/guide/standardized-credentials.html) | An API key configured for the model endpoint |
 | 08 Execution control | Who selects context and decides what to do next? | Daedalus supplies the relevant excerpt and calls once | Codex finds the document using read-only tools and decides when to answer |
 | 09 Caller interface | What does Daedalus invoke directly? | An AWS SDK method | The Codex CLI via [`codex exec --json`](https://developers.openai.com/codex/noninteractive/) |
 | 10 Observable results | What can the caller inspect afterward? | The response and reported usage | The answer and emitted events, including tool activity |
@@ -31,3 +31,120 @@ These examples illustrate possible configurations. We have yet to test either pa
 
 - **Change the model.** [gpt-oss-20b on Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-oss-20b.html) changes rows 01 and 02 in A while keeping the provider and Converse API in rows 05 and 06.
 - **Change the client.** Calling [Converse through the AWS CLI](https://docs.aws.amazon.com/cli/latest/reference/bedrock-runtime/converse.html) changes row 09 in A. Daedalus still controls the task in row 08.
+
+## Gateway Architecture
+
+**Gateway** is the shared entry point for Nebula and research experiments. It lets callers discover models and agents while keeping [direct model calls and agent sessions independent](../../decisions/DEC-gateway-access.yaml). Each integration can expose its own capabilities.
+
+The proposed layers group responsibilities. Read upward to see what each layer makes available. An external agent can manage its own model connection.
+
+```mermaid
+flowchart BT
+    subgraph L1["L1 · Model"]
+        Closed["Closed weights"]
+        Open["Open weights"]
+    end
+    subgraph L2["L2 · Serving"]
+        Managed["Managed services"]
+        Self["Self-hosted services"]
+    end
+    subgraph L3["L3 · Integration"]
+        Models["Model registry and provider bindings"]
+        API["Model API adapters"]
+        Agents["Agent adapters"]
+    end
+    subgraph L4["L4 · Access"]
+        Direct["Direct model access"]
+        Session["Agent access"]
+        G["Gateway"]
+    end
+    Closed --> Managed
+    Open --> Managed
+    Open --> Self
+    Managed --> Models
+    Self --> Models
+    Models --> API
+    API --> Direct
+    External["External agents"] --> Agents
+    Agents --> Session
+    Direct --> G
+    Session --> G
+    G --> N["Nebula"]
+    G --> E["Experiments"]
+```
+
+### L1 · Model
+
+**Which model is it?** Identify the developer, family, version and native capabilities (rows 01–02). Claude Sonnet 4.6 has closed weights. Qwen3-1.7B has open weights. A custom model we train or adapt can stay private or be released with open weights.
+
+### L2 · Serving
+
+**Who runs inference, and where?** A managed service can be a first-party API from the model developer or a third-party platform such as Amazon Bedrock (rows 03–05). For self-hosting, we can run llama.cpp on a laptop or vLLM on a GPU server. One model can be available through several services.
+
+### L3 · Integration
+
+**How can Daedalus reach a specific deployment or agent?** Three responsibilities connect the concepts in rows 06, 07 and 09.
+
+- A **model registry** lists model identities and their available bindings.
+- A **provider binding** associates a model with an endpoint, the provider's model ID, a supported API and any required credential reference.
+- A **protocol adapter** translates requests and results. Model adapters use APIs such as Converse, Chat Completions or Responses. Agent adapters exchange session messages through the Agent Client Protocol (ACP) or an agent's native interface.
+
+Two example bindings for the same model differ in both service and API.
+
+```mermaid
+flowchart LR
+    M["gpt-oss-20b"] --> B["Amazon Bedrock"]
+    M --> V["Self-hosted vLLM"]
+    B --> C["Converse"]
+    V --> R["Responses"]
+```
+
+### L4 · Access
+
+**What does the caller control?** A direct caller supplies model input and receives a response or stream. An agent takes a task and manages its execution. Its session may expose progress, tool activity, approval requests and cancellation (rows 08–10).
+
+Nebula could offer two modes. Each selector depends on the preceding choice.
+
+| Mode | Selection in Nebula | How the request runs |
+|---|---|---|
+| Chat | Model family → model → optional effort | Gateway uses a configured binding, such as Bedrock or a local llama.cpp server. |
+| Agent | Agent → supported model (if selectable) → optional effort | Gateway opens a session through ACP or a native interface. The agent may use Bedrock through its own configuration. |
+
+If several bindings serve the same model, show the active binding and let the user switch. Show only the reasoning effort options that the selected binding or [agent session](https://agentclientprotocol.com/protocol/session-config-options) exposes. Skip the model selector for agents with a fixed model.
+
+### Execution paths and control
+
+Here the arrows follow a request. A custom agent can reuse the same model bindings as Chat. An external agent such as Codex can manage its own provider, so Gateway can delegate a task without registering the underlying model.
+
+```mermaid
+flowchart TD
+    N["Nebula"] --> G["Gateway"]
+    G -->|Direct model| M["Model binding and API adapter"]
+    G -->|Custom agent| H["Custom harness"]
+    H --> M
+    M --> Cloud["Cloud service"]
+    M --> Local["Local server"]
+    G -->|External agent| A["ACP client"]
+    A --> X["codex-acp"]
+    X --> S["Codex App Server"]
+    S --> P["Codex-configured model service"]
+```
+
+| Control | Direct model | External agent | Custom agent |
+|---|---|---|---|
+| Model selection | Caller chooses a model | Agent offers choices or fixes the model | Harness chooses per task or step |
+| Provider selection | Caller selects a binding or uses a default | Agent configuration determines the provider | Harness selects a binding |
+| Context | Caller assembles the input | Agent manages session context | Harness builds context for each step |
+| Tool calls | Caller handles requested tools | Agent runs tools subject to permissions | Harness dispatches tools and enforces permissions |
+| Execution loop | Caller decides whether to call again | Agent decides the next step | Harness defines the loop and stopping rules |
+| Long-term memory | Caller reads and writes memory explicitly | Access depends on agent features and available tools | Harness decides when to retrieve or save memory |
+
+For the Project Memory question above, a direct caller supplies the excerpt. Codex can search the workspace with permission. A custom harness could retrieve the excerpt through a Memory module and pass it to the same model binding as the direct caller.
+
+### Proposed development order
+
+1. Define minimal Gateway interfaces for discovery, direct model calls and agent sessions. Test each path independently.
+2. Connect ACP to [Codex App Server](https://developers.openai.com/codex/app-server/) through [codex-acp](https://github.com/agentclientprotocol/codex-acp). Try a read-only task, observe progress and test cancellation. This uses a different interface from the CLI in example B.
+3. Serve [Qwen3-1.7B-GGUF](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF) with [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) and verify a direct local response.
+4. Connect both paths to Nebula and check that each mode exposes its supported options.
+5. Add models and provider APIs to test which bindings and adapters we can reuse.
