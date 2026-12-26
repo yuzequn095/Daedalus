@@ -6,6 +6,22 @@ from pathlib import Path
 import yaml
 
 
+class _RegistrationLoader(yaml.SafeLoader):
+    def compose_mapping_node(self, anchor):
+        # Check explicit keys before PyYAML expands merges or overwrites values.
+        node = super().compose_mapping_node(anchor)
+        seen = set()
+        for key, _ in node.value:
+            if not isinstance(key, yaml.ScalarNode):
+                continue
+            field = (key.tag, key.value)
+            if field in seen:
+                line = key.start_mark.line + 1
+                raise yaml.YAMLError(f"duplicate key {key.value!r} at line {line}")
+            seen.add(field)
+        return node
+
+
 @dataclass(frozen=True)
 class ModelFamily:
     id: str
@@ -67,7 +83,7 @@ def load_registry(root: str | Path = Path(__file__).with_name("models")) -> Mode
     model_sources = {}
     for path in sorted(root.rglob("*.yaml")):
         try:
-            family = yaml.safe_load(path.read_text(encoding="utf-8"))
+            family = yaml.load(path.read_text(encoding="utf-8"), Loader=_RegistrationLoader)
         except (yaml.YAMLError, UnicodeError) as error:
             raise ValueError(f"{path}: invalid YAML: {error}") from error
 
