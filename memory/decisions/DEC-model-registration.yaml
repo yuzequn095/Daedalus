@@ -1,0 +1,12 @@
+id: DEC-model-registration
+title: Register models in one YAML file per family
+decision: >-
+  Store each family in a YAML file under its developer's directory and nest
+  its models in that file.
+  Give every family and model an explicit ID that stays stable when a file
+  moves or a display name changes.
+rationale: >-
+  Keeping a family together lets contributors edit one file and record shared
+  family information once. Changes to unrelated families touch separate files,
+  reducing merge conflicts. Stable IDs preserve references across renames.
+status: active
