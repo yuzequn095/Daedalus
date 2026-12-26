@@ -1,0 +1,5 @@
+id: qwen/qwen3
+name: Qwen3
+models:
+  - id: qwen/qwen3-1.7b
+    name: Qwen3-1.7B
