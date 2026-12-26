@@ -23,4 +23,8 @@ For projects that used the earlier log writer, see the [archived recovery instru
 
 ## Tests
 
-Run `python -m unittest discover -s tests -v` from the source repository root.
+From the repository root, run the structured document tests using only the Python standard library.
+
+```sh
+python -m unittest discover -s tests -p "test_structured_documents.py" -v
+```
