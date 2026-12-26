@@ -96,6 +96,32 @@ models:
                 for detail in details:
                     self.assertIn(detail, message)
 
+    def test_duplicate_models_key_reports_second_occurrence(self):
+        path = self.write("dev/family.yaml", """\
+id: example
+name: Example
+models:
+  - {id: first, name: First}
+models:
+  - {id: second, name: Second}
+""")
+        with self.assertRaises(ValueError) as error:
+            load_registry(self.root)
+        self.assertIn(str(path), str(error.exception))
+        self.assertIn("duplicate key 'models' at line 5", str(error.exception))
+
+    def test_duplicate_key_in_inline_model_reports_location(self):
+        path = self.write("dev/family.yaml", """\
+id: example
+name: Example
+models:
+  - {id: first, id: second, name: Second}
+""")
+        with self.assertRaises(ValueError) as error:
+            load_registry(self.root)
+        self.assertIn(str(path), str(error.exception))
+        self.assertIn("duplicate key 'id' at line 4", str(error.exception))
+
     def test_duplicate_ids_across_files_report_both_sources(self):
         self.write("dev/one.yaml", "id: series\nname: Series\nmodels: [{id: item, name: One}]")
         cases = [
