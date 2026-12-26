@@ -1,19 +1,19 @@
 # Project State
 
-Last updated: 2026-12-24
+Last updated: 2026-12-25
 
 ## Current Focus
 
-- Evaluate [structured documents](./design/memory/memory-structured-documents.md) for project memory during [Representation and Storage](./design/memory/memory-overview.md#memory-lifecycle).
+- For [Formation and Writing](./design/memory/memory-structured-documents.md#formation-and-writing), test whether pairing direct editing with a [standing reminder](./decisions/DEC-project-memory-writing.yaml) in Daedalus reduces the need for human prompts.
 - Explore [Model & Agent Integration](./design/integration/integration-overview.md) through direct model calls and tasks delegated to agents.
 
 ## Progress
 
-The experiment uses [template-based initialization](./design/memory/memory-structured-documents.md#a-template-based-initialization). The [initializer](../daedalus/memory/structured_documents/README.md#initialization) supplies starter documents and four guides. People and agents now maintain the records directly.
+We completed the first round of [Representation and Storage](./design/memory/memory-overview.md#memory-lifecycle). The [initializer](../daedalus/memory/structured_documents/README.md#initialization) supplies starter documents and four guides.
 
 ## Next Steps
 
-Observe how contributors find and update records in real projects. Use recurring problems to decide where tools would help.
+Observe when agents omit useful context, add redundant entries or still need a human reminder.
 
 ## Pending Discussion
 

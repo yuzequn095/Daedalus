@@ -4,7 +4,8 @@
 
 Daedalus is an evolving intelligence infrastructure built through research-driven development. Its architecture is intentionally open to change.
 
-Refer to [OVERVIEW.md](./OVERVIEW.md) for project navigation and task-specific documentation.
+See [OVERVIEW.md](./OVERVIEW.md) for navigation and task guidance.
+Before finishing, update project memory with any new context the next contributor needs.
 
 ## Engineering Principles
 

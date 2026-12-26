@@ -1,0 +1,5 @@
+id: DEC-project-memory-writing
+title: Test a standing reminder for project memory
+decision: Pair direct editing with a brief reminder in the root AGENTS.md of Daedalus.
+rationale: Agents can edit the files but often need a human reminder. Test whether one instruction helps before adding a skill or workflow.
+status: active

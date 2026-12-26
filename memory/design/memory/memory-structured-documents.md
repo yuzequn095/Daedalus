@@ -4,7 +4,7 @@
 
 Structured documents are the first [Memory Architecture](./memory-overview.md) experiment in Daedalus. A new contributor should be able to recover the context behind a choice, check the evidence and resume work without the original conversation.
 
-The current experiment uses [Approach A](#a-template-based-initialization). Plain files give people and agents a shared starting point that travels with the project. We are studying how well this works during [Representation and Storage](./memory-overview.md#memory-lifecycle).
+For [Representation and Storage](./memory-overview.md#memory-lifecycle), we use [template-based initialization](#a-template-based-initialization). Plain files give people and agents a shared starting point that travels with the project.
 
 ## Document Structure
 
@@ -67,6 +67,17 @@ The overview introduces the project and points to current work, major components
 ### Evidence
 
 Evidence lets a reader check a conclusion. A short observation may fit beside the claim. Screenshots, test output or datasets can be stored separately or linked externally. Preserve enough context to trace the result and protect sensitive information.
+
+## Formation and Writing
+
+These methods can be combined. The agent decides whether an update is useful.
+
+| Method | How it works |
+|---|---|
+| Direct editing | The agent edits the relevant files using the project guides. |
+| Prompt-based | A standing instruction reminds the agent to review project memory before finishing a task. |
+| Skill-based | The agent loads reusable guidance and examples on demand. |
+| Workflow-based | The runtime triggers a memory review at a defined event, such as task completion. |
 
 ## Implementation Approaches
 
