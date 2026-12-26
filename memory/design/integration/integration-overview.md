@@ -77,6 +77,24 @@ flowchart BT
 
 **Which model is it?** Identify the developer, family, version and native capabilities (rows 01–02). Claude Sonnet 4.6 has closed weights. Qwen3-1.7B has open weights. A custom model we train or adapt can stay private or be released with open weights.
 
+#### Model registration
+
+A **Model Family** groups related models. A **Model** is an individual member that callers can reference by its own ID. L1 stores [one YAML file per family](../../decisions/DEC-model-registration.yaml) under the model developer's directory. The Qwen3 family lives in `daedalus/gateway/models/qwen/qwen3.yaml`.
+
+```yaml
+id: qwen/qwen3
+name: Qwen3
+models:
+  - id: qwen/qwen3-1.7b
+    name: Qwen3-1.7B
+```
+
+[Qwen3-1.7B-GGUF](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF) is a distribution of Qwen3-1.7B and shares its registration.
+
+To add a family, create a YAML file under its developer's directory. To add a model, append its `id` and `name` to that family's `models` list. Reload the registry after editing. Paths organize files. Keep each explicit `id` stable when moving a file or changing a display name.
+
+The developer identifies the model's origin. L1 records identities locally. L3 can later use these IDs to select an inference service. Local registration does not guarantee that a service is available.
+
 ### L2 · Serving
 
 **Who runs inference, and where?** A managed service can be a first-party API from the model developer or a third-party platform such as Amazon Bedrock (rows 03–05). For self-hosting, we can run llama.cpp on a laptop or vLLM on a GPU server. One model can be available through several services.
