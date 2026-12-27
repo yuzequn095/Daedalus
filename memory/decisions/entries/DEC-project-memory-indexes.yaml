@@ -1,0 +1,9 @@
+id: DEC-project-memory-indexes
+title: Let agents maintain decision and knowledge indexes
+decision: >-
+  Combine Agent-Maintained and On-Demand indexing. Agents update INDEX.md as
+  entries change and check entries/ directly if the index is missing or has no match.
+rationale: >-
+  Short indexes help readers find relevant records. Keeping the original entries
+  authoritative lets agents repair omissions independently or after a human reminder.
+status: active

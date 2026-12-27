@@ -15,7 +15,9 @@ python -m daedalus.memory.structured_documents init --root . --dry-run
 python -m daedalus.memory.structured_documents init --root .
 ```
 
-Replace `.` with an existing project directory. The preview lists missing files without writing. Initialization preserves existing files and stops before writing if preflight finds conflicts.
+Replace `.` with an existing project directory. The preview lists missing files and directories without writing. Initialization stops before writing if preflight finds conflicts.
+
+For Decisions and Knowledge, initialization adds an empty `INDEX.md` and an `entries/` directory wherever missing. It preserves existing files, leaves records in place and never builds indexes from their contents.
 
 ## Recovering an interrupted append
 
