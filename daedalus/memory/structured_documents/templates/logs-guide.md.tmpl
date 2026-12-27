@@ -10,4 +10,4 @@ Record significant attempts, outcomes and blockers so someone else can resume wo
 - Reproduced the parser failure with an empty fixture.
 ```
 
-Prefer appending to the recording day. For a late report or correction, mention the earlier date and explain what was missing or changed.
+Preserve earlier entries exactly as recorded, including mistakes and outdated links. Append new entries under the date you write them. For a late report or correction, cite the earlier date and explain what was missing or changed.
