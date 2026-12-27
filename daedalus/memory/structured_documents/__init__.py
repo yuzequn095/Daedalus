@@ -14,14 +14,18 @@ _TARGETS = (
     "memory/.gitignore",
     "memory/design/design-guide.md",
     "memory/decisions/decisions-guide.md",
+    "memory/decisions/INDEX.md",
+    "memory/decisions/entries/",
     "memory/logs/logs-guide.md",
     "memory/knowledge/knowledge-guide.md",
+    "memory/knowledge/INDEX.md",
+    "memory/knowledge/entries/",
 )
 
 
 @dataclass
 class InitializationResult:
-    """Paths are relative to the requested root. Pending files were not written."""
+    """Paths are relative to the requested root. Directory targets end in '/'."""
 
     pending: list[str] = field(default_factory=list)
     created: list[str] = field(default_factory=list)
@@ -32,7 +36,7 @@ class InitializationResult:
 def _check_path(root: Path, relative: str) -> bool:
     """Check whether a target exists, rejecting redirects and type conflicts."""
     path = root
-    parts = relative.split("/")
+    parts = Path(relative).parts
     for index, part in enumerate(parts):
         path = path / part
         try:
@@ -43,7 +47,7 @@ def _check_path(root: Path, relative: str) -> bool:
             getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
         ):
             raise ValueError(f"refusing to follow a link or reparse point at {path}")
-        if index < len(parts) - 1:
+        if index < len(parts) - 1 or relative.endswith("/"):
             if not stat.S_ISDIR(info.st_mode):
                 raise ValueError(f"expected a directory at {path}")
         elif not stat.S_ISREG(info.st_mode):
@@ -66,6 +70,8 @@ def initialize(project_root: str | Path, *, dry_run: bool = False) -> Initializa
         try:
             if _check_path(root, relative):
                 result.skipped.append(relative)
+            elif relative.endswith("/"):
+                contents[relative] = None
             else:
                 template = templates / (target.name + ".tmpl")
                 contents[relative] = template.read_text(encoding="utf-8")
@@ -80,9 +86,12 @@ def initialize(project_root: str | Path, *, dry_run: bool = False) -> Initializa
         target = root / relative
         try:
             _check_path(root, relative)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with target.open("x", encoding="utf-8", newline="\n") as stream:
-                stream.write(content)
+            if content is None:
+                target.mkdir(parents=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with target.open("x", encoding="utf-8", newline="\n") as stream:
+                    stream.write(content)
         except (OSError, ValueError) as error:
             result.conflicts[relative] = str(error)
             break

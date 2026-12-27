@@ -1,0 +1,9 @@
+# Index
+
+| Title | Status |
+|---|---|
+| [Keep model and agent access independent within Gateway](./entries/DEC-gateway-access.yaml) | active |
+| [Register models in one YAML file per family](./entries/DEC-model-registration.yaml) | active |
+| [Let agents maintain decision and knowledge indexes](./entries/DEC-project-memory-indexes.yaml) | active |
+| [Test a standing reminder for project memory](./entries/DEC-project-memory-writing.yaml) | active |
+| [Use template-based initialization for project memory](./entries/DEC-structured-document-initialization.yaml) | active |
