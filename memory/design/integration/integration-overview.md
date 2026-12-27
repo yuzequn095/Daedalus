@@ -99,6 +99,27 @@ The developer identifies the model's origin. L1 records identities locally. L3 c
 
 **Who runs inference, and where?** A managed service can be a first-party API from the model developer or a third-party platform such as Amazon Bedrock (rows 03–05). For self-hosting, we can run llama.cpp on a laptop or vLLM on a GPU server. One model can be available through several services.
 
+#### Service registration
+
+L2 [registers service types](../../decisions/entries/DEC-service-registration.yaml) so callers can list the inference services Gateway recognizes. Registration does not indicate whether a service is running or reachable.
+
+| Approach | What one record represents | Trade-off |
+|---|---|---|
+| A · Service Type (current) | One definition of llama.cpp shared by a laptop and a GPU server. | Avoids repeated service details but cannot distinguish deployments. |
+| B · Service Instance (open for discussion) | One deployment, with separate llama.cpp records for the laptop and the GPU server. | Revisit when callers need to select or manage deployments. An endpoint is one possible field. Instance fields and ownership remain open. |
+
+Each service has an explicit `id` and a display `name`. The `type` field describes only who operates the service. An external provider runs a `managed` service such as Amazon Bedrock or the OpenAI API. We run a `self-hosted` service such as llama.cpp or vLLM, locally or remotely.
+
+Store one YAML file per service type under `daedalus/gateway/services/` and reload the registry after adding or editing a file. For example, `llama-cpp.yaml` registers llama.cpp.
+
+```yaml
+id: llama-cpp
+name: llama.cpp
+type: self-hosted
+```
+
+L1 registers models and L2 registers services independently. Matching a model to a service belongs to L3.
+
 ### L3 · Integration
 
 **How can Daedalus reach a specific deployment or agent?** Three responsibilities connect the concepts in rows 06, 07 and 09.
