@@ -34,7 +34,7 @@ These examples illustrate possible configurations. We have yet to test either pa
 
 ## Gateway Architecture
 
-**Gateway** is the shared entry point for Nebula and research experiments. It lets callers discover models and agents while keeping [direct model calls and agent sessions independent](../../decisions/DEC-gateway-access.yaml). Each integration can expose its own capabilities.
+**Gateway** is the shared entry point for Nebula and research experiments. It lets callers discover models and agents while keeping [direct model calls and agent sessions independent](../../decisions/entries/DEC-gateway-access.yaml). Each integration can expose its own capabilities.
 
 The proposed layers group responsibilities. Read upward to see what each layer makes available. An external agent can manage its own model connection.
 
@@ -79,7 +79,7 @@ flowchart BT
 
 #### Model registration
 
-A **Model Family** groups related models. A **Model** is an individual member that callers can reference by its own ID. L1 stores [one YAML file per family](../../decisions/DEC-model-registration.yaml) under the model developer's directory. The Qwen3 family lives in `daedalus/gateway/models/qwen/qwen3.yaml`.
+A **Model Family** groups related models. A **Model** is an individual member that callers can reference by its own ID. L1 stores [one YAML file per family](../../decisions/entries/DEC-model-registration.yaml) under the model developer's directory. The Qwen3 family lives in `daedalus/gateway/models/qwen/qwen3.yaml`.
 
 ```yaml
 id: qwen/qwen3

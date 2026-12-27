@@ -4,7 +4,7 @@ Last updated: 2026-12-25
 
 ## Current Focus
 
-- For [Formation and Writing](./design/memory/memory-structured-documents.md#formation-and-writing), test whether pairing direct editing with a [standing reminder](./decisions/DEC-project-memory-writing.yaml) in Daedalus reduces the need for human prompts.
+- For [Formation and Writing](./design/memory/memory-structured-documents.md#formation-and-writing), test whether pairing direct editing with a [standing reminder](./decisions/entries/DEC-project-memory-writing.yaml) in Daedalus reduces the need for human prompts.
 - Explore [Model & Agent Integration](./design/integration/integration-overview.md) through direct model calls and tasks delegated to agents.
 
 ## Progress
