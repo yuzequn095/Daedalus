@@ -1,0 +1,10 @@
+id: DEC-service-registration
+title: Register inference services by type in Gateway L2
+decision: >-
+  Use one YAML file per service type in the first L2 registry. Keep service
+  identities independent of model registrations and individual deployments.
+rationale: >-
+  Callers need to discover which services Gateway recognizes. One definition
+  covers multiple deployments of the same service. Revisit instance records
+  when callers need to choose or manage a specific deployment.
+status: active
