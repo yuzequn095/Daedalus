@@ -1,4 +1,4 @@
-"""Load and query local model registrations."""
+"""Load and query independent model and service registrations."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -54,6 +54,26 @@ class ModelRegistry:
         return next((model for model in self._models if model.id == model_id), None)
 
 
+@dataclass(frozen=True)
+class Service:
+    id: str
+    name: str
+    type: str
+
+
+@dataclass(frozen=True)
+class ServiceRegistry:
+    """A read-only snapshot of service types ordered by ID."""
+
+    _services: tuple[Service, ...]
+
+    def list_services(self) -> tuple[Service, ...]:
+        return self._services
+
+    def get_service(self, service_id: str) -> Service | None:
+        return next((service for service in self._services if service.id == service_id), None)
+
+
 def _identity(record: object, location: str, sources: dict[str, str]) -> tuple[str, str]:
     if not isinstance(record, dict):
         raise ValueError(f"{location}: expected a mapping with id and name")
@@ -71,22 +91,26 @@ def _identity(record: object, location: str, sources: dict[str, str]) -> tuple[s
     return identifier, name
 
 
-def load_registry(root: str | Path = Path(__file__).with_name("models")) -> ModelRegistry:
-    """Read each family YAML file under root and reject invalid registrations."""
+def _registrations(root: str | Path, kind: str):
     root = Path(root)
     if not root.is_dir():
-        raise ValueError(f"Expected a model directory at {root}")
+        raise ValueError(f"Expected a {kind} directory at {root}")
 
+    for path in sorted(root.rglob("*.yaml")):
+        try:
+            record = yaml.load(path.read_text(encoding="utf-8"), Loader=_RegistrationLoader)
+        except (yaml.YAMLError, UnicodeError) as error:
+            raise ValueError(f"{path}: invalid YAML: {error}") from error
+        yield path, record
+
+
+def load_registry(root: str | Path = Path(__file__).with_name("models")) -> ModelRegistry:
+    """Read each family YAML file under root and reject invalid registrations."""
     families = []
     models = []
     family_sources = {}
     model_sources = {}
-    for path in sorted(root.rglob("*.yaml")):
-        try:
-            family = yaml.load(path.read_text(encoding="utf-8"), Loader=_RegistrationLoader)
-        except (yaml.YAMLError, UnicodeError) as error:
-            raise ValueError(f"{path}: invalid YAML: {error}") from error
-
+    for path, family in _registrations(root, "model"):
         family_id, name = _identity(family, f"{path}: family", family_sources)
         entries = family.get("models")
         if not isinstance(entries, list):
@@ -100,3 +124,22 @@ def load_registry(root: str | Path = Path(__file__).with_name("models")) -> Mode
     families.sort(key=lambda family: family.id)
     models.sort(key=lambda model: model.id)
     return ModelRegistry(tuple(families), tuple(models))
+
+
+def load_service_registry(
+    root: str | Path = Path(__file__).with_name("services"),
+) -> ServiceRegistry:
+    """Load service definitions without reading the model registry."""
+    services = []
+    sources = {}
+    for path, record in _registrations(root, "service"):
+        service_id, name = _identity(record, f"{path}: service", sources)
+        service_type = record.get("type")
+        if service_type not in ("managed", "self-hosted"):
+            raise ValueError(
+                f"{path}: service {service_id!r}: type must be 'managed' or 'self-hosted'"
+            )
+        services.append(Service(service_id, name, service_type))
+
+    services.sort(key=lambda service: service.id)
+    return ServiceRegistry(tuple(services))

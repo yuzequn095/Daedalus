@@ -1,11 +1,12 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from daedalus.gateway import load_registry
+from daedalus.gateway import load_registry, load_service_registry
 
 
-class ModelRegistryTests(unittest.TestCase):
+class RegistryTestCase(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -17,6 +18,8 @@ class ModelRegistryTests(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
+
+class ModelRegistryTests(RegistryTestCase):
     def test_registered_qwen_model(self):
         registry = load_registry()
         families = {family.id: family.name for family in registry.list_families()}
@@ -151,3 +154,74 @@ models:
             load_registry(self.root)
         self.assertIn("duplicate.yaml", str(error.exception))
         self.assertIn("item", str(error.exception))
+
+
+class ServiceRegistryTests(RegistryTestCase):
+    def test_registered_llama_cpp_service(self):
+        registry = load_service_registry()
+        service = registry.get_service("llama-cpp")
+        self.assertIsNotNone(service)
+        self.assertEqual(service.name, "llama.cpp")
+        self.assertEqual(service.type, "self-hosted")
+        self.assertIn(service, registry.list_services())
+
+    def test_services_are_sorted_and_queried_by_explicit_id(self):
+        self.write("first.yaml", "id: beta\nname: Beta\ntype: self-hosted")
+        self.write("second.yaml", "id: alpha\nname: Alpha\ntype: managed")
+        registry = load_service_registry(self.root)
+        self.assertEqual([service.id for service in registry.list_services()], ["alpha", "beta"])
+        self.assertEqual(registry.get_service("alpha").type, "managed")
+        self.assertIsNone(registry.get_service("second"))
+
+    def test_invalid_service_reports_file_and_field(self):
+        cases = [
+            ("name: Sample\ntype: managed", "id"),
+            ("id: ' '\nname: Sample\ntype: managed", "id"),
+            ("id: 1\nname: Sample\ntype: managed", "id"),
+            ("id: sample\ntype: managed", "name"),
+            ("id: sample\nname: ' '\ntype: managed", "name"),
+            ("id: sample\nname: 1\ntype: managed", "name"),
+            ("id: sample\nname: Sample", "type"),
+            ("id: sample\nname: Sample\ntype: local", "type"),
+            ("id: sample\nname: Sample\ntype: [managed]", "type"),
+            (
+                "id: sample\nname: Sample\ntype: managed\ntype: self-hosted",
+                "duplicate key 'type' at line 4",
+            ),
+        ]
+        for text, detail in cases:
+            with self.subTest(text=text):
+                path = self.write("broken.yaml", text)
+                with self.assertRaises(ValueError) as error:
+                    load_service_registry(self.root)
+                self.assertIn(str(path), str(error.exception))
+                self.assertIn(detail, str(error.exception))
+
+    def test_duplicate_service_id_reports_both_sources(self):
+        first = self.write("one.yaml", "id: shared\nname: One\ntype: managed")
+        second = self.write("two.yaml", "id: shared\nname: Two\ntype: self-hosted")
+        with self.assertRaises(ValueError) as error:
+            load_service_registry(self.root)
+        for detail in (str(first), str(second), "shared"):
+            self.assertIn(detail, str(error.exception))
+
+    def test_malformed_yaml_only_affects_its_own_registry(self):
+        gateway = Path(__file__).resolve().parents[1] / "daedalus/gateway"
+        read_text = Path.read_text
+
+        def read_registration(path, *args, **kwargs):
+            if gateway / broken in path.parents:
+                reads.append(path)
+                return "invalid: ["
+            return read_text(path, *args, **kwargs)
+
+        for broken, affected, independent in [
+            ("models", load_registry, load_service_registry),
+            ("services", load_service_registry, load_registry),
+        ]:
+            with self.subTest(broken=broken), patch.object(Path, "read_text", read_registration):
+                reads = []
+                independent()
+                self.assertEqual(reads, [])
+                with self.assertRaisesRegex(ValueError, "invalid YAML"):
+                    affected()
