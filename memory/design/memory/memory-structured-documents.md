@@ -85,6 +85,34 @@ The overview introduces the project and points to current work, major components
 
 Evidence lets a reader check a conclusion. A short observation may fit beside the claim. Screenshots, test output or datasets can be stored separately or linked externally. Preserve enough context to trace the result and protect sensitive information.
 
+## Consolidation and Review
+
+Review checks whether records still apply and what future work could learn from them. A review may leave every record unchanged.
+
+### Review Methods
+
+These methods can overlap. For example, a scheduled review can run in the background.
+
+| Method | How it works |
+|---|---|
+| Human review | A person checks the records against the work and identifies any issues. |
+| On-demand review | A person asks an agent to review relevant records and correct confirmed problems. |
+| Autonomous review | The agent decides when a review would help, such as when finishing a task. |
+| Event-driven review | The runtime starts a review in response to an event such as a merge. |
+| Periodic review | A schedule starts reviews at regular intervals. |
+| Background / Dreaming | An agent revisits accumulated experience outside the active task. This may require a persistent worker or asynchronous execution. |
+
+### Memory Operations
+
+| Goal | Operation | Example |
+|---|---|---|
+| Update | Correction and revision | Correct a factual error or revise [State](#state) as work progresses. |
+| Update | Forgetting | Mark obsolete advice inactive or remove information that no longer needs to be retained. |
+| Organize | Consolidation and reconciliation | Combine scattered guidance. Check dates and scope before resolving apparent conflicts. |
+| Organize | Distillation | Capture a reusable lesson in [Knowledge](#knowledge), weighing how often the problem recurs and how much it matters. |
+
+[Logs](../../logs/logs-guide.md) preserve what happened at the time. Keep repeated events and earlier outcomes even when circumstances change. If a record was inaccurate at the time, append a correction under today's date and cite the original date.
+
 ## Retrieval and Use
 
 ### Retrieval Methods

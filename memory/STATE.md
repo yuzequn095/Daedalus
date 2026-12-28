@@ -4,6 +4,7 @@ Last updated: 2026-12-27
 
 ## Current Focus
 
+- For [Consolidation and Review](./design/memory/memory-structured-documents.md#consolidation-and-review), observe which lessons [human reviewers](./decisions/entries/DEC-project-memory-review.yaml) would keep and whether agents revisit records on their own as they finish tasks.
 - For [Retrieval and Use](./design/memory/memory-structured-documents.md#retrieval-and-use), test whether agents can find relevant decisions and knowledge through the indexes and check the original records before using them.
 - Explore [Model & Agent Integration](./design/integration/integration-overview.md) through direct model calls and tasks delegated to agents.
 
