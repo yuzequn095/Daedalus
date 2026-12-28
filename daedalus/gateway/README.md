@@ -45,3 +45,71 @@ print(registry.get_service("llama-cpp"))
 ## Reloading
 
 After adding or editing a `.yaml` file, call the corresponding loader again. Pass a directory to `load_registry(path)` or `load_service_registry(path)` to read a separate collection. Invalid registrations raise `ValueError` with the source location.
+
+## Local inference with llama.cpp
+
+- **Windows / PowerShell — Verified** on Windows 11 x64, PowerShell 7.6.9 and llama.cpp `b13728` (Vulkan, `1.2.0-dev`, commit `3aac6b710`).
+- **macOS — Pending verification**
+
+This experiment calls the [llama.cpp HTTP server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) directly from PowerShell. Gateway currently provides offline registry lookups.
+
+Install [llama.cpp with WinGet](https://github.com/ggml-org/llama.cpp/blob/master/docs/install.md) once, then open a new PowerShell window to pick up the updated PATH.
+
+```powershell
+winget show --id ggml.llamacpp --exact --source winget
+winget install --id ggml.llamacpp --exact --source winget
+```
+
+**Terminal 1.** Start with port 9931 free and no existing llama service. The first run downloads [Qwen3-1.7B-Q8_0.gguf](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/blob/main/Qwen3-1.7B-Q8_0.gguf). Repeat the same `llama serve` command to reuse the cache.
+
+```powershell
+llama version
+llama service status
+llama serve -hf Qwen/Qwen3-1.7B-GGUF:Q8_0 --host 127.0.0.1 --port 9931 --alias qwen3-local --ctx-size 4096 --parallel 1
+```
+
+**Terminal 2.** Wait for the model-ready message in Terminal 1. The router can return `ok` from `/health` while the model is still loading. Check the loaded ID and quantization in `/v1/models`, then use the listed alias `qwen3-local` for both requests.
+
+```powershell
+$base = 'http://127.0.0.1:9931'
+$alias = 'qwen3-local'
+$health = Invoke-RestMethod "$base/health" -TimeoutSec 5
+$target = (Invoke-RestMethod "$base/v1/models" -TimeoutSec 10).data |
+    Where-Object { $_.aliases -contains $alias }
+$target | Select-Object id, aliases
+if ($health.status -ne 'ok' -or $target.status.value -ne 'loaded' -or
+    $target.id -ne 'Qwen/Qwen3-1.7B-GGUF:Q8_0' -or $target.meta.ftype -ne 'Q8_0') {
+    throw 'Expected Qwen3-1.7B Q8_0 to be ready'
+}
+
+$questions = @(
+    'What is 17 plus 25? Reply with the number only. /no_think'
+    '中国的首都是哪个城市？只回答城市名。 /no_think'
+)
+foreach ($question in $questions) {
+    $body = @{
+        model = $alias
+        messages = @(@{ role = 'user'; content = $question })
+        stream = $false
+        temperature = 0
+    } | ConvertTo-Json -Depth 5
+    $result = Invoke-RestMethod -Method Post -Uri "$base/v1/chat/completions" `
+        -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) `
+        -TimeoutSec 180 -StatusCodeVariable code -ErrorAction Stop
+    $answer = $result.choices[0].message.content
+    if ([string]::IsNullOrWhiteSpace($answer)) { throw 'No final answer received' }
+    "HTTP $code $($answer.Trim())"
+}
+```
+
+Both requests returned HTTP 200 with non-empty final answers. The arithmetic answer was correct (`42`), and the UTF-8 Chinese question returned the correct city (`北京`). Both results repeated after restarting from the cache.
+
+**Stop.** This build keeps a background service after Ctrl+C releases the model. In Terminal 2, stop the service only if you started it for this run and it is still dedicated to this experiment.
+
+```powershell
+llama service status
+llama service stop
+llama service status
+```
+
+The final status should be `service is not running`.

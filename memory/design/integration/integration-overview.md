@@ -122,10 +122,10 @@ L1 registers models and L2 registers services independently. Matching a model to
 
 ### L3 · Integration
 
-**How can Daedalus reach a specific deployment or agent?** Three responsibilities connect the concepts in rows 06, 07 and 09.
+**How can Daedalus reach a specific deployment or agent?** L3 brings together the API, authentication and caller interface in rows 06, 07 and 09.
 
-- A **model registry** lists model identities and their available bindings.
-- A **provider binding** associates a model with an endpoint, the provider's model ID, a supported API and any required credential reference.
+- Callers can look up models in L1 and services in L2 independently.
+- An L3 **Binding** describes one way to reach a model through a service.
 - A **protocol adapter** translates requests and results. Model adapters use APIs such as Converse, Chat Completions or Responses. Agent adapters exchange session messages through the Agent Client Protocol (ACP) or an agent's native interface.
 
 Two example bindings for the same model differ in both service and API.
@@ -137,6 +137,27 @@ flowchart LR
     B --> C["Converse"]
     V --> R["Responses"]
 ```
+
+#### Local model binding
+
+For a direct local call, the proposed L3 configuration has five parts.
+
+**Binding = Model + Service + Endpoint + Protocol + Service Model ID**
+
+The following example shows how a future Binding could describe the [verified PowerShell request to llama.cpp](../../../daedalus/gateway/README.md#local-inference-with-llamacpp).
+
+```yaml
+id: qwen3-1.7b-local
+model_id: qwen/qwen3-1.7b
+service_id: llama-cpp
+endpoint: http://127.0.0.1:9931/v1
+protocol: openai-chat-completions
+service_model_id: qwen3-local
+```
+
+The Binding's `id` identifies the entire configuration. The `model_id` and `service_id` fields reference existing L1 and L2 entries. Here, `service_model_id` is the alias llama.cpp advertised in `/v1/models`. If a service requires authentication, the Binding could also reference a credential.
+
+Gateway would accept a binding ID and messages from the caller. The first Adapter could run as a function in the same Python process. It would append `/chat/completions` once to the endpoint ending in `/v1`, send `service_model_id` as the request's `model` and extract the answer from `choices[0].message.content`. The HTTP client library and the form of the L4 service remain open.
 
 ### L4 · Access
 
@@ -182,8 +203,12 @@ For the Project Memory question above, a direct caller supplies the excerpt. Cod
 
 ### Proposed development order
 
-1. Define minimal Gateway interfaces for discovery, direct model calls and agent sessions. Test each path independently.
-2. Connect ACP to [Codex App Server](https://developers.openai.com/codex/app-server/) through [codex-acp](https://github.com/agentclientprotocol/codex-acp). Try a read-only task, observe progress and test cancellation. This uses a different interface from the CLI in example B.
-3. Serve [Qwen3-1.7B-GGUF](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF) with [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) and verify a direct local response.
-4. Connect both paths to Nebula and check that each mode exposes its supported options.
+1. Verify local inference directly with Qwen3-1.7B and llama.cpp. Both the English and Chinese prompts produced correct final answers on Windows. macOS verification is pending.
+2. Resolve a local Binding by ID and check its model and service references.
+3. Implement the Chat Completions Adapter and repeat the two local requests through it.
+4. Expose a minimal Python entry point through Gateway and verify the same calls by binding ID.
 5. Add models and provider APIs to test which bindings and adapters we can reuse.
+
+Coordinate Nebula integration separately. Initially, Nebula would keep conversation history in memory and pass the messages to Gateway with each request.
+
+Continue studying Codex over ACP independently through [codex-acp](https://github.com/agentclientprotocol/codex-acp) and [Codex App Server](https://developers.openai.com/codex/app-server/). This path uses a different interface from the CLI in example B.
