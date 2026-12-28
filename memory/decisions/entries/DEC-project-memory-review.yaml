@@ -1,0 +1,11 @@
+id: DEC-project-memory-review
+title: Start with human-led reviews of project memory
+decision: >-
+  People lead the first reviews and decide which experiences to distill
+  into Knowledge. Later, they can ask agents to review records at regular
+  intervals.
+rationale: >-
+  Human judgment gives us a basis for comparing what agents notice or miss.
+  Observing whether agents review records on their own at task completion
+  can help us decide whether to try event triggers or automated schedules.
+status: active
