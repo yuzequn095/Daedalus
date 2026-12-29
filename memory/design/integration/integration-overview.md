@@ -93,7 +93,7 @@ models:
 
 To add a family, create a YAML file under its developer's directory. To add a model, append its `id` and `name` to that family's `models` list. Reload the registry after editing. Paths organize files. Keep each explicit `id` stable when moving a file or changing a display name.
 
-The developer identifies the model's origin. L1 records identities locally. L3 can later use these IDs to select an inference service. Local registration does not guarantee that a service is available.
+The developer identifies the model's origin. L1 records identities locally. L3 bindings refer to models by ID. Local registration does not guarantee that a service is available.
 
 ### L2 · Serving
 
@@ -124,9 +124,9 @@ L1 registers models and L2 registers services independently. Matching a model to
 
 **How can Daedalus reach a specific deployment or agent?** L3 brings together the API, authentication and caller interface in rows 06, 07 and 09.
 
-- Callers can look up models in L1 and services in L2 independently.
-- An L3 **Binding** describes one way to reach a model through a service.
-- A **protocol adapter** translates requests and results. Model adapters use APIs such as Converse, Chat Completions or Responses. Agent adapters exchange session messages through the Agent Client Protocol (ACP) or an agent's native interface.
+- Callers can independently load the L1 model registry, L2 service registry and L3 binding registry.
+- An L3 **Binding** describes one way to reach a model through a service. Callers can [list bindings and look one up by ID offline](../../../daedalus/gateway/README.md#bindings).
+- A future **protocol adapter** would translate requests and results. Model adapters could use APIs such as Converse, Chat Completions or Responses. Agent adapters could exchange session messages through the Agent Client Protocol (ACP) or an agent's native interface.
 
 Two example bindings for the same model differ in both service and API.
 
@@ -140,14 +140,14 @@ flowchart LR
 
 #### Local model binding
 
-For a direct local call, the proposed L3 configuration has five parts.
+Each Binding combines five parts into one configuration that a caller can select by ID.
 
 **Binding = Model + Service + Endpoint + Protocol + Service Model ID**
 
-The following example shows how a future Binding could describe the [verified PowerShell request to llama.cpp](../../../daedalus/gateway/README.md#local-inference-with-llamacpp).
+Store one YAML file per Binding directly in `daedalus/gateway/bindings/`. The [Qwen3-1.7B binding](../../../daedalus/gateway/bindings/qwen3-1.7b-llama-cpp.yaml) records the configuration used in the [verified PowerShell request to llama.cpp](../../../daedalus/gateway/README.md#local-inference-with-llamacpp).
 
 ```yaml
-id: qwen3-1.7b-local
+id: qwen3-1.7b-llama-cpp
 model_id: qwen/qwen3-1.7b
 service_id: llama-cpp
 endpoint: http://127.0.0.1:9931/v1
@@ -155,9 +155,13 @@ protocol: openai-chat-completions
 service_model_id: qwen3-local
 ```
 
-The Binding's `id` identifies the entire configuration. The `model_id` and `service_id` fields reference existing L1 and L2 entries. Here, `service_model_id` is the alias llama.cpp advertised in `/v1/models`. If a service requires authentication, the Binding could also reference a credential.
+The explicit `id` must be unique. We suggest `{model}-{service}[-{variant}]` for readability. The loader treats IDs as opaque strings and ignores filenames when identifying bindings. Two bindings can share `model_id` and `service_id` and use different endpoints or aliases.
 
-Gateway would accept a binding ID and messages from the caller. The first Adapter could run as a function in the same Python process. It would append `/chat/completions` once to the endpoint ending in `/v1`, send `service_model_id` as the request's `model` and extract the answer from `choices[0].message.content`. The HTTP client library and the form of the L4 service remain open.
+Here, `model_id` refers to the L1 model and `service_id` to the L2 service. L3 checks only the structure of each Binding. It stores these IDs and `protocol` as strings without checking either registry or adapter support. Looking up a Binding makes no network requests and says nothing about model readiness.
+
+The Windows experiment called llama.cpp directly. The alias `qwen3-local` came from `/v1/models`.
+
+A future L4 entry point would accept a binding ID and messages. The first Chat Completions adapter could run as a function in the same Python process. It would append `/chat/completions` once to the endpoint ending in `/v1`, send `service_model_id` as the request's `model` and extract the answer from `choices[0].message.content`. The HTTP client library and the form of the L4 service remain open.
 
 ### L4 · Access
 
@@ -204,9 +208,9 @@ For the Project Memory question above, a direct caller supplies the excerpt. Cod
 ### Proposed development order
 
 1. Verify local inference directly with Qwen3-1.7B and llama.cpp. Both the English and Chinese prompts produced correct final answers on Windows. macOS verification is pending.
-2. Resolve a local Binding by ID and check its model and service references.
+2. Register a local Binding and look it up offline by ID. This works now for Qwen3-1.7B on llama.cpp. Cross-registry reference validation is deferred.
 3. Implement the Chat Completions Adapter and repeat the two local requests through it.
-4. Expose a minimal Python entry point through Gateway and verify the same calls by binding ID.
+4. Expose a minimal L4 Python entry point through Gateway and verify the same calls by binding ID.
 5. Add models and provider APIs to test which bindings and adapters we can reuse.
 
 Coordinate Nebula integration separately. Initially, Nebula would keep conversation history in memory and pass the messages to Gateway with each request.

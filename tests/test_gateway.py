@@ -1,9 +1,12 @@
 import tempfile
 import unittest
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 from unittest.mock import patch
 
-from daedalus.gateway import load_registry, load_service_registry
+import yaml
+
+from daedalus.gateway import Binding, load_binding_registry, load_registry, load_service_registry
 
 
 class RegistryTestCase(unittest.TestCase):
@@ -225,3 +228,94 @@ class ServiceRegistryTests(RegistryTestCase):
                 self.assertEqual(reads, [])
                 with self.assertRaisesRegex(ValueError, "invalid YAML"):
                     affected()
+
+
+class BindingRegistryTests(RegistryTestCase):
+    sample = {
+        "id": "beta",
+        "model_id": "unregistered-model",
+        "service_id": "unregistered-service",
+        "endpoint": "http://example.invalid/v1",
+        "protocol": "unregistered-protocol",
+        "service_model_id": "sample",
+    }
+
+    def test_registered_qwen_binding(self):
+        registry = load_binding_registry()
+        expected = Binding(
+            id="qwen3-1.7b-llama-cpp",
+            model_id="qwen/qwen3-1.7b",
+            service_id="llama-cpp",
+            endpoint="http://127.0.0.1:9931/v1",
+            protocol="openai-chat-completions",
+            service_model_id="qwen3-local",
+        )
+        self.assertEqual(registry.get_binding(expected.id), expected)
+        self.assertIn(expected, registry.list_bindings())
+
+    def test_loads_unregistered_model_service_and_protocol_offline(self):
+        self.write("custom.yaml", yaml.safe_dump(self.sample))
+        self.write("nested/ignored.yaml", "invalid: [")
+        registry = load_binding_registry(str(self.root))
+        self.assertEqual(registry.get_binding("beta"), Binding(**self.sample))
+        self.assertIsNone(registry.get_binding("custom"))
+
+    def test_lists_multiple_bindings_for_one_model_and_service_by_id(self):
+        other = dict(self.sample, id="alpha", endpoint="http://other.invalid/v1")
+        self.write("first.yaml", yaml.safe_dump(self.sample))
+        self.write("second.yaml", yaml.safe_dump(other))
+        registry = load_binding_registry(self.root)
+        self.assertEqual(registry.list_bindings(), (Binding(**other), Binding(**self.sample)))
+        self.assertEqual(registry.get_binding("alpha").endpoint, other["endpoint"])
+        self.assertIsNone(registry.get_binding("missing"))
+
+    def test_reload_after_rename_preserves_id_and_original_snapshot(self):
+        source = self.write("old.yaml", yaml.safe_dump(self.sample))
+        before = load_binding_registry(self.root)
+        renamed = source.rename(self.root / "new.yaml")
+        updated = dict(self.sample, service_model_id="updated")
+        renamed.write_text(yaml.safe_dump(updated), encoding="utf-8")
+        after = load_binding_registry(self.root)
+        self.assertEqual(before.get_binding("beta").service_model_id, "sample")
+        self.assertEqual(after.get_binding("beta").service_model_id, "updated")
+        with self.assertRaises(FrozenInstanceError):
+            after.get_binding("beta").service_model_id = "changed"
+
+    def test_invalid_binding_document_reports_source(self):
+        for text, detail in [("[]", "mapping"), ("id: [", "invalid YAML")]:
+            with self.subTest(text=text):
+                path = self.write("broken.yaml", text)
+                with self.assertRaises(ValueError) as error:
+                    load_binding_registry(self.root)
+                self.assertIn(str(path), str(error.exception))
+                self.assertIn(detail, str(error.exception))
+
+    def test_all_binding_fields_require_non_blank_strings(self):
+        for field in self.sample:
+            missing = self.sample.copy()
+            del missing[field]
+            for record in (missing, self.sample | {field: "  "}, self.sample | {field: 1}):
+                with self.subTest(field=field, record=record):
+                    path = self.write("broken.yaml", yaml.safe_dump(record))
+                    with self.assertRaises(ValueError) as error:
+                        load_binding_registry(self.root)
+                    message = str(error.exception)
+                    self.assertIn(str(path), message)
+                    self.assertIn(f"{field} must be a non-blank string", message)
+                    if field != "id":
+                        self.assertIn("beta", message)
+
+    def test_duplicate_binding_key_reports_second_occurrence(self):
+        path = self.write("broken.yaml", "id: first\nid: second\n")
+        with self.assertRaises(ValueError) as error:
+            load_binding_registry(self.root)
+        self.assertIn(str(path), str(error.exception))
+        self.assertIn("duplicate key 'id' at line 2", str(error.exception))
+
+    def test_duplicate_binding_id_reports_both_sources(self):
+        first = self.write("one.yaml", yaml.safe_dump(self.sample))
+        second = self.write("two.yaml", yaml.safe_dump(dict(self.sample, protocol="other")))
+        with self.assertRaises(ValueError) as error:
+            load_binding_registry(self.root)
+        for detail in (str(first), str(second), "duplicate id 'beta'"):
+            self.assertIn(detail, str(error.exception))

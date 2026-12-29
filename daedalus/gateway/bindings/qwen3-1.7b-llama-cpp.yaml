@@ -1,0 +1,6 @@
+id: qwen3-1.7b-llama-cpp
+model_id: qwen/qwen3-1.7b
+service_id: llama-cpp
+endpoint: http://127.0.0.1:9931/v1
+protocol: openai-chat-completions
+service_model_id: qwen3-local
