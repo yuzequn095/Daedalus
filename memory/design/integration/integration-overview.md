@@ -122,13 +122,14 @@ L1 registers models and L2 registers services independently. Matching a model to
 
 ### L3 · Integration
 
-**How can Daedalus reach a specific deployment or agent?** L3 brings together the API, authentication and caller interface in rows 06, 07 and 09.
+**How can Daedalus reach a specific deployment or agent?** L3 connects a service configuration to the protocol used by the caller (rows 06 and 09). The first local model call needs no credentials. Authentication in row 07 remains future work.
 
 - Callers can independently load the L1 model registry, L2 service registry and L3 binding registry.
 - An L3 **Binding** describes one way to reach a model through a service. Callers can [list bindings and look one up by ID offline](../../../daedalus/gateway/README.md#bindings).
-- A future **protocol adapter** would translate requests and results. Model adapters could use APIs such as Converse, Chat Completions or Responses. Agent adapters could exchange session messages through the Agent Client Protocol (ACP) or an agent's native interface.
+- A **model adapter** translates messages and results for one protocol. Callers choose the adapter explicitly. The first implementation supports synchronous, non-streaming text calls over Chat Completions.
+- Future agent adapters could exchange session messages through the Agent Client Protocol (ACP) or an agent's native interface.
 
-Two example bindings for the same model differ in both service and API.
+These two possible bindings for the same model would need different adapters. Neither path has been tested here.
 
 ```mermaid
 flowchart LR
@@ -157,13 +158,21 @@ service_model_id: qwen3-local
 
 The explicit `id` must be unique. We suggest `{model}-{service}[-{variant}]` for readability. The loader treats IDs as opaque strings and ignores filenames when identifying bindings. Two bindings can share `model_id` and `service_id` and use different endpoints or aliases.
 
-Here, `model_id` refers to the L1 model and `service_id` to the L2 service. L3 checks only the structure of each Binding. It stores these IDs and `protocol` as strings without checking either registry or adapter support. Looking up a Binding makes no network requests and says nothing about model readiness.
+Here, `model_id` refers to the L1 model and `service_id` to the L2 service. The binding registry checks only the structure of each Binding. It stores these IDs and `protocol` as strings without checking either registry or adapter support. Looking up a Binding makes no network requests and says nothing about model readiness.
 
-The Windows experiment called llama.cpp directly. The alias `qwen3-local` came from `/v1/models`.
+#### Chat Completions adapter
 
-A future L4 entry point would accept a binding ID and messages. The first Chat Completions adapter could run as a function in the same Python process. It would append `/chat/completions` once to the endpoint ending in `/v1`, send `service_model_id` as the request's `model` and extract the answer from `choices[0].message.content`. The HTTP client library and the form of the L4 service remain open.
+The caller looks up a Binding and passes it to [`chat_completions(binding, messages)`](../../../daedalus/gateway/adapters/openai_chat_completions.py). The function checks `binding.protocol` for `openai-chat-completions` before making a request. It needs no model or service registry. Other services that implement the same protocol could reuse this adapter. So far we have verified only local llama.cpp with Qwen3-1.7B on Windows.
+
+The adapter uses HTTPX to send one POST to the binding's endpoint with `/chat/completions` appended. The example keeps the `/v1` prefix and uses the alias `qwen3-local` from `service_model_id` as the request's `model`. The caller supplies all `messages` in order. The adapter sets `stream` to `false` and retains no conversation history.
+
+The immutable `ChatResponse` contains the final text from `choices[0].message.content` and the same choice's `finish_reason`. A `length` result preserves the text generated before truncation. The adapter raises an error if the first choice lacks final text.
+
+The [Python experiment](../../../daedalus/gateway/README.md#python-chat-completions-adapter) used the same two prompts as the [direct PowerShell requests](../../../daedalus/gateway/README.md#direct-powershell-requests). Python used the server's default sampling settings. PowerShell set `temperature = 0`. Both Python calls returned HTTP 200 with the expected answers (`42` and `北京`) and a finish reason of `stop`.
 
 ### L4 · Access
+
+The next step is a Python entry point that accepts a binding ID and messages. Today the caller performs the lookup and calls the L3 adapter explicitly.
 
 **What does the caller control?** A direct caller supplies model input and receives a response or stream. An agent takes a task and manages its execution. Its session may expose progress, tool activity, approval requests and cancellation (rows 08–10).
 
@@ -209,7 +218,7 @@ For the Project Memory question above, a direct caller supplies the excerpt. Cod
 
 1. Verify local inference directly with Qwen3-1.7B and llama.cpp. Both the English and Chinese prompts produced correct final answers on Windows. macOS verification is pending.
 2. Register a local Binding and look it up offline by ID. This works now for Qwen3-1.7B on llama.cpp. Cross-registry reference validation is deferred.
-3. Implement the Chat Completions Adapter and repeat the two local requests through it.
+3. Verify the Chat Completions adapter with the same two requests. Both passed on Windows using the registered local Binding.
 4. Expose a minimal L4 Python entry point through Gateway and verify the same calls by binding ID.
 5. Add models and provider APIs to test which bindings and adapters we can reuse.
 
