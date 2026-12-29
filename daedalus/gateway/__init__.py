@@ -1,9 +1,13 @@
-"""Load and query independent model, service and binding registrations."""
+"""Query independent registries offline and call a model by binding ID."""
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import yaml
+
+if TYPE_CHECKING:
+    from .adapters.openai_chat_completions import ChatResponse
 
 
 class _RegistrationLoader(yaml.SafeLoader):
@@ -200,3 +204,23 @@ def load_binding_registry(
 
     bindings.sort(key=lambda binding: binding.id)
     return BindingRegistry(tuple(bindings))
+
+
+class Gateway:
+    """Use one binding snapshot for the lifetime of this instance."""
+
+    def __init__(self) -> None:
+        self._bindings = load_binding_registry()
+
+    def chat(self, binding_id: str, messages: list[dict[str, str]]) -> "ChatResponse":
+        """Call the selected binding's adapter with the caller's messages."""
+        binding = self._bindings.get_binding(binding_id)
+        if binding is None:
+            raise ValueError(f"Unknown binding ID {binding_id!r}")
+
+        if binding.protocol == "openai-chat-completions":
+            from .adapters.openai_chat_completions import chat_completions
+
+            return chat_completions(binding, messages)
+
+        raise ValueError(f"Unsupported protocol {binding.protocol!r} for binding {binding_id!r}")
