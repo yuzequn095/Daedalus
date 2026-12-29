@@ -1,12 +1,12 @@
-# Gateway model, service and binding registries
+# Gateway registries and Chat Completions
 
-From the repository root with Python 3.10 or later, install the Gateway dependency.
+From the repository root with Python 3.10 or later, install the Gateway dependencies. The registries use PyYAML. Only the [Chat Completions adapter](#python-chat-completions-adapter) imports HTTPX.
 
 ```sh
 python -m pip install -r daedalus/gateway/requirements.txt
 ```
 
-Run any of the three Python examples from the same directory. The model, service and binding registries load independently, offline and without credentials. Each returns a read-only snapshot and lists records as a tuple in ascending ID order.
+Run the three registry examples below from the same directory. The model, service and binding registries load independently, offline and without credentials. Each returns a read-only snapshot and lists records as a tuple in ascending ID order.
 
 ## Models
 
@@ -56,7 +56,7 @@ print(registry.get_binding("qwen3-1.7b-llama-cpp"))
 
 `get_binding()` returns `None` for an unknown ID. All six fields in the [llama.cpp example](./bindings/qwen3-1.7b-llama-cpp.yaml) must be non-blank strings. The loader rejects duplicate YAML keys and duplicate binding IDs. It does not read the model or service registry, check protocol support or contact the endpoint.
 
-The [PowerShell experiment](#local-inference-with-llamacpp) below used `qwen3-local` as the request's `model`. The binding stores that alias in `service_model_id`. The Chat Completions adapter and the L4 entry point for calling a model by binding ID are future work.
+The local binding stores the llama.cpp alias `qwen3-local` in `service_model_id`. To [call the model from Python](#python-chat-completions-adapter), look up the binding and pass it to the adapter. An L4 entry point that accepts a binding ID directly is future work.
 
 ## Reloading
 
@@ -64,12 +64,15 @@ After editing the files, call the corresponding loader again to get a new snapsh
 
 ## Local inference with llama.cpp
 
-**Requires PowerShell 7+** for the `-StatusCodeVariable` parameter of `Invoke-RestMethod`.
+Start the [llama.cpp HTTP server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) once and check that the model is ready. Then choose either [direct PowerShell requests](#direct-powershell-requests) or the [Python adapter](#python-chat-completions-adapter). Both examples send the same two questions independently.
 
 - **Windows / PowerShell — Verified** on Windows 11 x64, PowerShell 7.6.9 and llama.cpp `b13728` (Vulkan, `1.2.0-dev`, commit `3aac6b710`).
-- **macOS — Pending verification**
+- **Windows / Python — Verified** with Python 3.10.11, HTTPX 0.29.0 and the same llama.cpp build using the cached Qwen3-1.7B Q8_0 weights.
+- **macOS — Pending verification** for both paths.
 
-This experiment calls the [llama.cpp HTTP server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) directly from PowerShell. Gateway currently provides offline registry lookups.
+### Start and verify the local server
+
+**Requires PowerShell 7+** for the `-StatusCodeVariable` parameter of `Invoke-RestMethod` in the direct requests.
 
 Install [llama.cpp with WinGet](https://github.com/ggml-org/llama.cpp/blob/master/docs/install.md) once, then open a new PowerShell window to pick up the updated PATH.
 
@@ -86,7 +89,7 @@ llama service status
 llama serve -hf Qwen/Qwen3-1.7B-GGUF:Q8_0 --host 127.0.0.1 --port 9931 --alias qwen3-local --ctx-size 4096 --parallel 1
 ```
 
-**Terminal 2.** Wait for the model-ready message in Terminal 1. The router can return `ok` from `/health` while the model is still loading. Check the loaded ID and quantization in `/v1/models`, then use the listed alias `qwen3-local` for both requests.
+**Terminal 2.** Wait for the model-ready message in Terminal 1. The router can return `ok` from `/health` while the model is still loading. Check the loaded ID, quantization and alias in `/v1/models` before using either path.
 
 ```powershell
 $base = 'http://127.0.0.1:9931'
@@ -99,7 +102,13 @@ if ($health.status -ne 'ok' -or $target.status.value -ne 'loaded' -or
     $target.id -ne 'Qwen/Qwen3-1.7B-GGUF:Q8_0' -or $target.meta.ftype -ne 'Q8_0') {
     throw 'Expected Qwen3-1.7B Q8_0 to be ready'
 }
+```
 
+### Direct PowerShell requests
+
+Continue in Terminal 2 with the same `$base` and `$alias`. This path calls llama.cpp directly and sets `temperature = 0`.
+
+```powershell
 $questions = @(
     'What is 17 plus 25? Reply with the number only. /no_think'
     '中国的首都是哪个城市？只回答城市名。 /no_think'
@@ -121,6 +130,43 @@ foreach ($question in $questions) {
 ```
 
 Both requests returned HTTP 200 with non-empty final answers. The arithmetic answer was correct (`42`), and the UTF-8 Chinese question returned the correct city (`北京`). Both results repeated after restarting from the cache.
+
+### Python Chat Completions adapter
+
+With the verified server still running and the Gateway dependencies installed, start `python -X utf8` from the repository root. Paste the following example and finish the loop with a blank line.
+
+```python
+from daedalus.gateway import load_binding_registry
+from daedalus.gateway.adapters.openai_chat_completions import chat_completions
+
+binding = load_binding_registry().get_binding("qwen3-1.7b-llama-cpp")
+if binding is None:
+    raise RuntimeError("Missing local Qwen3 binding")
+
+for question in (
+    "What is 17 plus 25? Reply with the number only. /no_think",
+    "中国的首都是哪个城市？只回答城市名。 /no_think",
+):
+    reply = chat_completions(binding, [{"role": "user", "content": question}])
+    print(repr(reply.content), repr(reply.finish_reason))
+```
+
+The adapter checks for `openai-chat-completions` and sends one synchronous POST per call. With this binding the URL is `http://127.0.0.1:9931/v1/chat/completions` and the request's `model` is `qwen3-local`. The other two fields are the original `messages` and `stream: false`. Each question starts a fresh conversation. The prompts supply `/no_think` and llama.cpp supplies its default sampling settings.
+
+The immutable `ChatResponse` preserves the first choice's final text in `content`. Its `finish_reason` is `None` when absent or null. A reason of `length` indicates truncation and the response keeps the partial text. Missing or blank final text raises `ValueError`, even if the server returned reasoning.
+
+HTTPX allows 180 seconds to wait for the next chunk of response data and 5 seconds each for connection, write and pool timeouts. Transport errors and unsuccessful HTTP statuses raise exceptions without retries.
+
+Both Windows calls returned non-empty final text that matched the expected answers exactly.
+
+| Question | HTTP | `repr(reply.content)` | `repr(reply.finish_reason)` |
+|---|---|---|---|
+| 17 plus 25 | 200 | `'42'` | `'stop'` |
+| Capital of China, asked in Chinese | 200 | `'北京'` | `'stop'` |
+
+### Stop the local server
+
+If you used the Python interpreter, run `exit()` to return to PowerShell.
 
 **Stop.** This build keeps a background service after Ctrl+C releases the model. In Terminal 2, stop the service only if you started it for this run and it is still dedicated to this experiment.
 
