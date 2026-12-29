@@ -1,0 +1,12 @@
+id: DEC-gateway-binding-snapshot
+title: Keep one binding snapshot per Gateway instance
+decision: >-
+  Load the read-only binding registry once when constructing a Gateway.
+  Reuse that snapshot for every call on the instance. Construct a new
+  instance to pick up configuration changes.
+rationale: >-
+  An instance gives the caller control over when configuration changes
+  take effect. Repeated calls avoid reading YAML again and can use a
+  consistent configuration without a global cache. Callers that need
+  fresh configuration on every call may prefer a standalone function.
+status: active

@@ -1,0 +1,12 @@
+id: DEC-gateway-binding-selection
+title: Select Gateway L4 model configurations by binding ID
+decision: >-
+  Require an explicit binding ID and caller-supplied messages for a direct
+  model call. Look up the exact ID and dispatch by the binding's protocol.
+  Fail on an unknown ID or unsupported protocol without choosing a fallback.
+rationale: >-
+  The same model and service can have several endpoints or aliases. A binding
+  ID selects one configuration without a routing policy. Callers must know
+  the ID. Revisit selection by model if Gateway should choose a deployment,
+  or by model and service if callers need to specify both.
+status: active
