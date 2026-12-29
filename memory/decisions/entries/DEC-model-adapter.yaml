@@ -1,0 +1,13 @@
+id: DEC-model-adapter
+title: Organize Gateway L3 model adapters by protocol
+decision: >-
+  At L3, callers explicitly select an adapter for the binding's protocol and
+  pass it the binding and messages. The adapter checks the protocol, builds
+  and sends the request, and parses the response. Keep the HTTP client
+  dependency inside the adapter.
+rationale: >-
+  Services that implement the same protocol can share request and response
+  handling. The binding supplies the endpoint and service model ID, so the
+  adapter needs no model-specific or service-specific branches. Offline
+  registry lookups remain usable without importing an HTTP client.
+status: active
