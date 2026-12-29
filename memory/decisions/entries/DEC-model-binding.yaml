@@ -1,0 +1,13 @@
+id: DEC-model-binding
+title: Give each Gateway L3 model binding its own ID
+decision: >-
+  Store one binding per YAML file with an explicit, unique ID for the whole
+  configuration. Each binding specifies a model ID, service ID, endpoint,
+  protocol and service model ID. Check its structure offline without loading
+  the model or service registry or checking adapter support.
+rationale: >-
+  The same model and service can have several endpoints or aliases. A distinct
+  ID lets callers select one configuration and keep using it when a file is
+  renamed. Independent loading lets contributors inspect bindings even when
+  other registrations or adapters are incomplete.
+status: active

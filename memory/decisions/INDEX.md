@@ -5,6 +5,8 @@
 | [Keep model and agent access independent within Gateway](./entries/DEC-gateway-access.yaml) | active |
 | [Register models in one YAML file per family](./entries/DEC-model-registration.yaml) | active |
 | [Register inference services by type in Gateway L2](./entries/DEC-service-registration.yaml) | active |
+| [Give each Gateway L3 model binding its own ID](./entries/DEC-model-binding.yaml) | active |
+| [Organize Gateway L3 model adapters by protocol](./entries/DEC-model-adapter.yaml) | active |
 | [Let agents maintain decision and knowledge indexes](./entries/DEC-project-memory-indexes.yaml) | active |
 | [Start with human-led reviews of project memory](./entries/DEC-project-memory-review.yaml) | active |
 | [Test a standing reminder for project memory](./entries/DEC-project-memory-writing.yaml) | active |
