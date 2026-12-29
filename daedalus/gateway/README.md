@@ -1,4 +1,4 @@
-# Gateway model and service registries
+# Gateway model, service and binding registries
 
 From the repository root with Python 3.10 or later, install the Gateway dependency.
 
@@ -6,7 +6,7 @@ From the repository root with Python 3.10 or later, install the Gateway dependen
 python -m pip install -r daedalus/gateway/requirements.txt
 ```
 
-Run either example from the same directory. Each loads its own read-only snapshot offline, without credentials. Both registries return tuples of records in ascending ID order when listing entries.
+Run any of the three Python examples from the same directory. The model, service and binding registries load independently, offline and without credentials. Each returns a read-only snapshot and lists records as a tuple in ascending ID order.
 
 ## Models
 
@@ -42,11 +42,29 @@ print(registry.get_service("llama-cpp"))
 
 `get_service()` returns `None` for an unknown service ID.
 
+## Bindings
+
+A [model binding](../../memory/design/integration/integration-overview.md#local-model-binding) describes one way to call a model through a service. Store one `.yaml` file per binding directly in [bindings/](./bindings/). The explicit `id` identifies the whole configuration and stays the same if you rename the file. We suggest `{model}-{service}[-{variant}]` as a naming convention. Several bindings can share a model and service if each has a unique ID.
+
+```python
+from daedalus.gateway import load_binding_registry
+
+registry = load_binding_registry()
+print(registry.list_bindings())
+print(registry.get_binding("qwen3-1.7b-llama-cpp"))
+```
+
+`get_binding()` returns `None` for an unknown ID. All six fields in the [llama.cpp example](./bindings/qwen3-1.7b-llama-cpp.yaml) must be non-blank strings. The loader rejects duplicate YAML keys and duplicate binding IDs. It does not read the model or service registry, check protocol support or contact the endpoint.
+
+The [PowerShell experiment](#local-inference-with-llamacpp) below used `qwen3-local` as the request's `model`. The binding stores that alias in `service_model_id`. The Chat Completions adapter and the L4 entry point for calling a model by binding ID are future work.
+
 ## Reloading
 
-After adding or editing a `.yaml` file, call the corresponding loader again. Pass a directory to `load_registry(path)` or `load_service_registry(path)` to read a separate collection. Invalid registrations raise `ValueError` with the source location.
+After editing the files, call the corresponding loader again to get a new snapshot. Existing snapshots stay unchanged. Pass a directory to `load_registry(path)`, `load_service_registry(path)` or `load_binding_registry(path)` to read a separate collection. Invalid registrations raise `ValueError` with the source location.
 
 ## Local inference with llama.cpp
+
+**Requires PowerShell 7+** for the `-StatusCodeVariable` parameter of `Invoke-RestMethod`.
 
 - **Windows / PowerShell — Verified** on Windows 11 x64, PowerShell 7.6.9 and llama.cpp `b13728` (Vulkan, `1.2.0-dev`, commit `3aac6b710`).
 - **macOS — Pending verification**

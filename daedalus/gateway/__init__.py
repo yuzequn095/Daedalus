@@ -1,4 +1,4 @@
-"""Load and query independent model and service registrations."""
+"""Load and query independent model, service and binding registrations."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -74,29 +74,59 @@ class ServiceRegistry:
         return next((service for service in self._services if service.id == service_id), None)
 
 
-def _identity(record: object, location: str, sources: dict[str, str]) -> tuple[str, str]:
-    if not isinstance(record, dict):
-        raise ValueError(f"{location}: expected a mapping with id and name")
-    identifier = record.get("id")
-    if not isinstance(identifier, str) or not identifier.strip():
-        raise ValueError(f"{location}: id must be a non-blank string")
-    name = record.get("name")
-    if not isinstance(name, str) or not name.strip():
-        raise ValueError(f"{location} {identifier!r}: name must be a non-blank string")
+@dataclass(frozen=True)
+class Binding:
+    id: str
+    model_id: str
+    service_id: str
+    endpoint: str
+    protocol: str
+    service_model_id: str
+
+
+@dataclass(frozen=True)
+class BindingRegistry:
+    """A read-only snapshot of model bindings ordered by ID."""
+
+    _bindings: tuple[Binding, ...]
+
+    def list_bindings(self) -> tuple[Binding, ...]:
+        return self._bindings
+
+    def get_binding(self, binding_id: str) -> Binding | None:
+        return next((binding for binding in self._bindings if binding.id == binding_id), None)
+
+
+def _required_string(record: dict, field: str, location: str) -> str:
+    value = record.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{location}: {field} must be a non-blank string")
+    return value
+
+
+def _record_id(identifier: str, location: str, sources: dict[str, str]) -> None:
     if identifier in sources:
         raise ValueError(
             f"{location}: duplicate id {identifier!r}, first declared at {sources[identifier]}"
         )
     sources[identifier] = location
+
+
+def _identity(record: object, location: str, sources: dict[str, str]) -> tuple[str, str]:
+    if not isinstance(record, dict):
+        raise ValueError(f"{location}: expected a mapping with id and name")
+    identifier = _required_string(record, "id", location)
+    name = _required_string(record, "name", f"{location} {identifier!r}")
+    _record_id(identifier, location, sources)
     return identifier, name
 
 
-def _registrations(root: str | Path, kind: str):
+def _registrations(root: str | Path, kind: str, *, pattern: str = "**/*.yaml"):
     root = Path(root)
     if not root.is_dir():
         raise ValueError(f"Expected a {kind} directory at {root}")
 
-    for path in sorted(root.rglob("*.yaml")):
+    for path in sorted(root.glob(pattern)):
         try:
             record = yaml.load(path.read_text(encoding="utf-8"), Loader=_RegistrationLoader)
         except (yaml.YAMLError, UnicodeError) as error:
@@ -143,3 +173,30 @@ def load_service_registry(
 
     services.sort(key=lambda service: service.id)
     return ServiceRegistry(tuple(services))
+
+
+def load_binding_registry(
+    root: str | Path = Path(__file__).with_name("bindings"),
+) -> BindingRegistry:
+    """Read local bindings independently of model and service registrations."""
+    bindings = []
+    sources = {}
+    for path, record in _registrations(root, "binding", pattern="*.yaml"):
+        location = f"{path}: binding"
+        if not isinstance(record, dict):
+            raise ValueError(f"{location}: expected a mapping")
+        binding_id = _required_string(record, "id", location)
+        _record_id(binding_id, location, sources)
+        context = f"{location} {binding_id!r}"
+        binding = Binding(
+            id=binding_id,
+            model_id=_required_string(record, "model_id", context),
+            service_id=_required_string(record, "service_id", context),
+            endpoint=_required_string(record, "endpoint", context),
+            protocol=_required_string(record, "protocol", context),
+            service_model_id=_required_string(record, "service_model_id", context),
+        )
+        bindings.append(binding)
+
+    bindings.sort(key=lambda binding: binding.id)
+    return BindingRegistry(tuple(bindings))
