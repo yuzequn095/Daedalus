@@ -1,6 +1,7 @@
 """Synchronous, non-streaming text calls using the Chat Completions protocol."""
 
 from dataclasses import dataclass
+from ipaddress import ip_address
 
 import httpx
 
@@ -11,6 +12,15 @@ from daedalus.gateway import Binding
 class ChatResponse:
     content: str
     finish_reason: str | None
+
+
+def _is_loopback(host: str) -> bool:
+    if host.lower() in ("localhost", "localhost."):
+        return True
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def chat_completions(
@@ -26,9 +36,12 @@ def chat_completions(
         ):
             raise ValueError(f"messages[{index}] must contain a string role and content")
 
-    url = binding.endpoint.rstrip("/") + "/chat/completions"
+    url = httpx.URL(binding.endpoint.rstrip("/") + "/chat/completions")
     payload = {"model": binding.service_model_id, "messages": messages, "stream": False}
-    with httpx.Client(timeout=httpx.Timeout(5.0, read=180.0)) as client:
+    with httpx.Client(
+        timeout=httpx.Timeout(5.0, read=180.0),
+        trust_env=not _is_loopback(url.host),
+    ) as client:
         response = client.post(url, json=payload)
         response.raise_for_status()
 

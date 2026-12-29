@@ -2,7 +2,6 @@ import json
 import unittest
 from copy import deepcopy
 from dataclasses import FrozenInstanceError, replace
-from functools import partial
 from unittest.mock import Mock, patch
 
 import httpx
@@ -24,10 +23,38 @@ class ChatCompletionsTests(unittest.TestCase):
     def setUp(self):
         self.messages = [{"role": "user", "content": "Private question"}]
         self.send = Mock()
-        client = partial(httpx.Client, transport=httpx.MockTransport(self.send))
-        patcher = patch.object(httpx, "Client", client)
+        client_class = httpx.Client
+
+        def make_client(**kwargs):
+            self.client = client_class(transport=httpx.MockTransport(self.send), **kwargs)
+            return self.client
+
+        patcher = patch.object(httpx, "Client", make_client)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def test_trust_env_depends_on_the_request_host(self):
+        cases = [
+            ("http://localhost:9931/v1", False),
+            ("http://LOCALHOST/v1", False),
+            ("https://localhost./v1", False),
+            ("http://127.0.0.1:9931/v1", False),
+            ("http://127.23.45.67/v1", False),
+            ("http://[::1]:9931/v1", False),
+            ("https://inference.example.invalid/v1", True),
+            ("http://192.168.1.5/v1", True),
+            ("http://[2001:db8::1]/v1", True),
+            ("http://localhost.example.invalid/v1", True),
+            ("http://127.0.0.1.example.invalid/v1", True),
+            ("https://inference.example.invalid/localhost/v1", True),
+        ]
+        for endpoint, expected in cases:
+            with self.subTest(endpoint=endpoint):
+                self.send.return_value = httpx.Response(
+                    200, json={"choices": [{"message": {"content": "ok"}}]}
+                )
+                chat_completions(replace(self.binding, endpoint=endpoint), self.messages)
+                self.assertIs(self.client.trust_env, expected)
 
     def test_posts_one_request_and_preserves_messages_and_first_reply(self):
         messages = [
