@@ -49,7 +49,7 @@ flowchart BT
         Self["Self-hosted services"]
     end
     subgraph L3["L3 · Integration"]
-        Models["Model registry and provider bindings"]
+        Models["Model bindings"]
         API["Model API adapters"]
         Agents["Agent adapters"]
     end

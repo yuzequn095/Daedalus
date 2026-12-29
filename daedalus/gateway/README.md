@@ -48,6 +48,8 @@ After adding or editing a `.yaml` file, call the corresponding loader again. Pas
 
 ## Local inference with llama.cpp
 
+**Requires PowerShell 7+** for the `-StatusCodeVariable` parameter of `Invoke-RestMethod`.
+
 - **Windows / PowerShell — Verified** on Windows 11 x64, PowerShell 7.6.9 and llama.cpp `b13728` (Vulkan, `1.2.0-dev`, commit `3aac6b710`).
 - **macOS — Pending verification**
 
