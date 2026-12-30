@@ -1,12 +1,21 @@
+import subprocess
+import sys
 import tempfile
 import unittest
-from dataclasses import FrozenInstanceError
+from copy import deepcopy
+from dataclasses import FrozenInstanceError, asdict, replace
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import yaml
 
-from daedalus.gateway import Binding, load_binding_registry, load_registry, load_service_registry
+from daedalus.gateway import (
+    Binding,
+    Gateway,
+    load_binding_registry,
+    load_registry,
+    load_service_registry,
+)
 
 
 class RegistryTestCase(unittest.TestCase):
@@ -319,3 +328,119 @@ class BindingRegistryTests(RegistryTestCase):
             load_binding_registry(self.root)
         for detail in (str(first), str(second), "duplicate id 'beta'"):
             self.assertIn(detail, str(error.exception))
+
+
+class GatewayTests(RegistryTestCase):
+    binding = Binding(
+        id="blue",
+        model_id="example/text",
+        service_id="example-service",
+        endpoint="https://blue.example.invalid/v1",
+        protocol="openai-chat-completions",
+        service_model_id="first-alias",
+    )
+
+    def setUp(self):
+        super().setUp()
+        self.write("one.yaml", yaml.safe_dump(asdict(self.binding)))
+        loader = patch(
+            "daedalus.gateway.load_binding_registry",
+            side_effect=lambda: load_binding_registry(self.root),
+        )
+        self.load = loader.start()
+        self.addCleanup(loader.stop)
+        adapter = patch("daedalus.gateway.adapters.openai_chat_completions.chat_completions")
+        self.adapter = adapter.start()
+        self.addCleanup(adapter.stop)
+
+    def test_selects_exact_binding_and_passes_messages_and_replies_unchanged(self):
+        from daedalus.gateway.adapters.openai_chat_completions import ChatResponse
+
+        other = replace(
+            self.binding,
+            id="green",
+            endpoint="https://green.example.invalid/v1",
+            service_model_id="second-alias",
+        )
+        self.write("two.yaml", yaml.safe_dump(asdict(other)))
+        first = [{"role": "user", "content": "  first question  "}]
+        second = [{"role": "user", "content": "第二个问题"}]
+        original = deepcopy((first, second))
+        partial = ChatResponse(" partial\n", "length")
+        complete = ChatResponse("回答", None)
+        self.adapter.side_effect = [partial, complete]
+
+        gateway = Gateway()
+        self.load.assert_called_once_with()
+        self.assertIs(gateway.chat(binding_id="green", messages=first), partial)
+        self.assertIs(gateway.chat(binding_id="blue", messages=second), complete)
+        self.assertEqual(
+            self.adapter.call_args_list, [call(other, first), call(self.binding, second)]
+        )
+        self.assertIs(self.adapter.call_args_list[0].args[1], first)
+        self.assertIs(self.adapter.call_args_list[1].args[1], second)
+        self.assertEqual((first, second), original)
+        self.load.assert_called_once_with()
+
+    def test_only_a_new_instance_reads_binding_edits(self):
+        before = Gateway()
+        updated = replace(self.binding, service_model_id="updated")
+        self.write("one.yaml", yaml.safe_dump(asdict(updated)))
+        after = Gateway()
+        self.assertEqual(self.load.call_count, 2)
+
+        messages = [{"role": "user", "content": "Hello"}]
+        after.chat("blue", messages)
+        before.chat("blue", messages)
+        self.assertEqual(
+            self.adapter.call_args_list, [call(updated, messages), call(self.binding, messages)]
+        )
+        self.assertEqual(self.load.call_count, 2)
+
+    def test_unknown_id_and_unsupported_protocol_fail_before_dispatch(self):
+        other = replace(self.binding, id="other", protocol="unsupported-api")
+        self.write("two.yaml", yaml.safe_dump(asdict(other)))
+        gateway = Gateway()
+        messages = [{"role": "user", "content": "Private question"}]
+        with self.assertRaisesRegex(ValueError, "Unknown binding ID 'BLUE'") as missing:
+            gateway.chat("BLUE", messages)
+        unsupported = "Unsupported protocol 'unsupported-api'"
+        with self.assertRaisesRegex(ValueError, unsupported) as invalid:
+            gateway.chat("other", messages)
+        for error in (missing, invalid):
+            self.assertNotIn("Private question", str(error.exception))
+        self.adapter.assert_not_called()
+
+    def test_propagates_adapter_error_without_retry(self):
+        failure = RuntimeError("Adapter failed")
+        self.adapter.side_effect = failure
+        messages = [{"role": "user", "content": "Hello"}]
+        with self.assertRaises(RuntimeError) as error:
+            Gateway().chat("blue", messages)
+        self.assertIs(error.exception, failure)
+        self.adapter.assert_called_once_with(self.binding, messages)
+
+    def test_import_and_initialization_stay_offline_in_a_fresh_process(self):
+        code = """\
+import sys
+from unittest.mock import patch
+
+def require_offline(event, args):
+    if event.startswith("socket."):
+        raise AssertionError(event)
+
+sys.addaudithook(require_offline)
+with patch("pathlib.Path.read_text", side_effect=AssertionError("Read during import")):
+    import daedalus.gateway as gateway
+
+gateway.load_registry()
+gateway.load_service_registry()
+gateway.load_binding_registry()
+gateway.Gateway()
+assert "httpx" not in sys.modules
+"""
+        subprocess.run(
+            [sys.executable, "-B", "-c", code],
+            cwd=Path(__file__).resolve().parents[1],
+            check=True,
+        )

@@ -1,4 +1,6 @@
-# Gateway registries and Chat Completions
+# Gateway registries and model access
+
+Use [`Gateway.chat`](#gateway-chat-by-binding-id) to call a model by binding ID. You can also inspect registrations offline or [call the L3 adapter directly](#python-chat-completions-adapter).
 
 From the repository root with Python 3.10 or later, install the Gateway dependencies. The registries use PyYAML. Only the [Chat Completions adapter](#python-chat-completions-adapter) imports HTTPX.
 
@@ -56,19 +58,21 @@ print(registry.get_binding("qwen3-1.7b-llama-cpp"))
 
 `get_binding()` returns `None` for an unknown ID. All six fields in the [llama.cpp example](./bindings/qwen3-1.7b-llama-cpp.yaml) must be non-blank strings. The loader rejects duplicate YAML keys and duplicate binding IDs. It does not read the model or service registry, check protocol support or contact the endpoint.
 
-The local binding stores the llama.cpp alias `qwen3-local` in `service_model_id`. To [call the model from Python](#python-chat-completions-adapter), look up the binding and pass it to the adapter. An L4 entry point that accepts a binding ID directly is future work.
+The local binding stores the llama.cpp alias `qwen3-local` in `service_model_id`. Pass the binding ID `qwen3-1.7b-llama-cpp` to Gateway. The adapter uses the alias in the request to llama.cpp.
 
 ## Reloading
 
 After editing the files, call the corresponding loader again to get a new snapshot. Existing snapshots stay unchanged. Pass a directory to `load_registry(path)`, `load_service_registry(path)` or `load_binding_registry(path)` to read a separate collection. Invalid registrations raise `ValueError` with the source location.
 
+Each `Gateway()` loads the default binding registry once, offline, without importing HTTPX. Calls on that instance reuse its read-only snapshot. After changing binding YAML, create a new instance to pick up the edits.
+
 ## Local inference with llama.cpp
 
-Start the [llama.cpp HTTP server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) once and check that the model is ready. Then choose either [direct PowerShell requests](#direct-powershell-requests) or the [Python adapter](#python-chat-completions-adapter). Both examples send the same two questions independently.
+Start the [llama.cpp HTTP server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) once and check that the model is ready. Choose [direct PowerShell requests](#direct-powershell-requests), the [L3 adapter](#python-chat-completions-adapter) or [L4 Gateway chat](#gateway-chat-by-binding-id). Each example sends the same two questions independently.
 
 - **Windows / PowerShell — Verified** on Windows 11 x64, PowerShell 7.6.9 and llama.cpp `b13728` (Vulkan, `1.2.0-dev`, commit `3aac6b710`).
-- **Windows / Python — Verified** with Python 3.10.11, HTTPX 0.29.0 and the same llama.cpp build using the cached Qwen3-1.7B Q8_0 weights.
-- **macOS — Pending verification** for both paths.
+- **Windows / Python — Verified** for both L3 and L4 with Python 3.10.11, HTTPX 0.29.0 and the same llama.cpp build using the cached Qwen3-1.7B Q8_0 weights.
+- **macOS — Pending verification** for all three paths.
 
 ### Start and verify the local server
 
@@ -89,7 +93,7 @@ llama service status
 llama serve -hf Qwen/Qwen3-1.7B-GGUF:Q8_0 --host 127.0.0.1 --port 9931 --alias qwen3-local --ctx-size 4096 --parallel 1
 ```
 
-**Terminal 2.** Wait for the model-ready message in Terminal 1. The router can return `ok` from `/health` while the model is still loading. Check the loaded ID, quantization and alias in `/v1/models` before using either path.
+**Terminal 2.** Wait for the model-ready message in Terminal 1. The router can return `ok` from `/health` while the model is still loading. Check the loaded ID, quantization and alias in `/v1/models` before using any of the three paths.
 
 ```powershell
 $base = 'http://127.0.0.1:9931'
@@ -163,6 +167,37 @@ Both Windows calls returned non-empty final text that matched the expected answe
 |---|---|---|---|
 | 17 plus 25 | 200 | `'42'` | `'stop'` |
 | Capital of China, asked in Chinese | 200 | `'北京'` | `'stop'` |
+
+### Gateway chat by binding ID
+
+With the [local server ready](#start-and-verify-the-local-server), run `python -X utf8` from the repository root. This L4 example uses one Gateway instance for two independent calls. Gateway runs in the caller's Python process and opens no listening port.
+
+```python
+from daedalus.gateway import Gateway
+
+gateway = Gateway()
+
+for question in (
+    "What is 17 plus 25? Reply with the number only. /no_think",
+    "中国的首都是哪个城市？只回答城市名。 /no_think",
+):
+    reply = gateway.chat(
+        binding_id="qwen3-1.7b-llama-cpp",
+        messages=[{"role": "user", "content": question}],
+    )
+    print(repr(reply.content), repr(reply.finish_reason))
+```
+
+`chat()` looks up the exact ID in the [instance's snapshot](#reloading) and calls the adapter for the binding's protocol once. Only `openai-chat-completions` is supported. The caller supplies the full message list for each call. Gateway keeps no conversation history and returns the adapter's original `ChatResponse`, including its `content` and `finish_reason`.
+
+An unknown binding ID or unsupported protocol raises `ValueError` naming the ID or protocol before the adapter runs. Gateway propagates adapter errors without retrying or selecting another binding.
+
+The Windows L4 run used the server's default sampling settings. Both calls completed successfully. The answers matched exactly.
+
+| Question | `repr(reply.content)` | `repr(reply.finish_reason)` | Expected answer matched |
+|---|---|---|---|
+| 17 plus 25 | `'42'` | `'stop'` | Yes |
+| Capital of China, asked in Chinese | `'北京'` | `'stop'` | Yes |
 
 ### Stop the local server
 
