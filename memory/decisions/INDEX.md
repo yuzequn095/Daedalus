@@ -16,5 +16,6 @@
 | [Discover Agent effort options from the session](./entries/DEC-agent-effort.yaml) | active |
 | [Let agents maintain decision and knowledge indexes](./entries/DEC-project-memory-indexes.yaml) | active |
 | [Start with human-led reviews of project memory](./entries/DEC-project-memory-review.yaml) | active |
-| [Test a standing reminder for project memory](./entries/DEC-project-memory-writing.yaml) | active |
+| [Review project memory at handoff](./entries/DEC-project-memory-handoff.yaml) | active |
+| [Test a standing reminder for project memory](./entries/DEC-project-memory-writing.yaml) | inactive |
 | [Use template-based initialization for project memory](./entries/DEC-structured-document-initialization.yaml) | active |

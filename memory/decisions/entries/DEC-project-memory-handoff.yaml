@@ -1,0 +1,12 @@
+id: DEC-project-memory-handoff
+title: Review project memory at handoff
+decision: >-
+  In Daedalus and newly initialized software projects, agents consult the
+  Project Memory section of OVERVIEW.md before finishing each task. They
+  decide which records and indexes need updates, if any. Read-only tasks
+  leave memory unchanged.
+rationale: >-
+  Updating a single record in isolation can leave the next contributor
+  without the current project state or the reasons behind a decision.
+supersedes: DEC-project-memory-writing
+status: active
