@@ -1,0 +1,10 @@
+id: DEC-chat-effort
+title: Declare Chat effort options on the selected binding
+decision: >-
+  Use the L3 binding as the source of supported reasoning effort options
+  for direct Chat calls.
+rationale: >-
+  Different services or protocols can expose different options for the same
+  L1 model. A binding can describe these differences offline. Revisit runtime
+  discovery if declarations frequently fall out of date.
+status: active
