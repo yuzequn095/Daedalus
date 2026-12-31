@@ -1,0 +1,10 @@
+id: DEC-agent-effort
+title: Discover Agent effort options from the session
+decision: >-
+  Read reasoning effort options from the active agent session and refresh
+  them when the session's model changes.
+rationale: >-
+  Agents can manage their own providers and model choices. Session discovery
+  requires a live exchange but avoids maintaining a second copy of those
+  capabilities in Gateway.
+status: active

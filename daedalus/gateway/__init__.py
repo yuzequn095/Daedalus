@@ -9,6 +9,8 @@ import yaml
 if TYPE_CHECKING:
     from .adapters.openai_chat_completions import ChatResponse
 
+_CHAT_COMPLETIONS_PROTOCOL = "openai-chat-completions"
+
 
 class _RegistrationLoader(yaml.SafeLoader):
     def compose_mapping_node(self, anchor):
@@ -206,11 +208,53 @@ def load_binding_registry(
     return BindingRegistry(tuple(bindings))
 
 
+@dataclass(frozen=True)
+class ChatOption:
+    """A selectable binding ID and its registered display information."""
+
+    binding_id: str
+    family_id: str
+    family_name: str
+    model_id: str
+    model_name: str
+    service_id: str
+    service_name: str
+
+
 class Gateway:
     """Use one binding snapshot for the lifetime of this instance."""
 
     def __init__(self) -> None:
         self._bindings = load_binding_registry()
+
+    def list_chat_options(self) -> tuple[ChatOption, ...]:
+        """List supported, fully resolved Chat bindings offline in binding ID order."""
+        models = load_registry()
+        services = load_service_registry()
+        families = {family.id: family for family in models.list_families()}
+        options = []
+        for binding in self._bindings.list_bindings():
+            if binding.protocol != _CHAT_COMPLETIONS_PROTOCOL:
+                continue
+            model = models.get_model(binding.model_id)
+            service = services.get_service(binding.service_id)
+            if model is None or service is None:
+                continue
+            family = families.get(model.family_id)
+            if family is None:
+                continue
+            options.append(
+                ChatOption(
+                    binding_id=binding.id,
+                    family_id=family.id,
+                    family_name=family.name,
+                    model_id=model.id,
+                    model_name=model.name,
+                    service_id=service.id,
+                    service_name=service.name,
+                )
+            )
+        return tuple(options)
 
     def chat(self, binding_id: str, messages: list[dict[str, str]]) -> "ChatResponse":
         """Call the selected binding's adapter with the caller's messages."""
@@ -218,7 +262,7 @@ class Gateway:
         if binding is None:
             raise ValueError(f"Unknown binding ID {binding_id!r}")
 
-        if binding.protocol == "openai-chat-completions":
+        if binding.protocol == _CHAT_COMPLETIONS_PROTOCOL:
             from .adapters.openai_chat_completions import chat_completions
 
             return chat_completions(binding, messages)

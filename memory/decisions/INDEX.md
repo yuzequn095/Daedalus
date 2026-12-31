@@ -7,8 +7,13 @@
 | [Register inference services by type in Gateway L2](./entries/DEC-service-registration.yaml) | active |
 | [Give each Gateway L3 model binding its own ID](./entries/DEC-model-binding.yaml) | active |
 | [Organize Gateway L3 model adapters by protocol](./entries/DEC-model-adapter.yaml) | active |
+| [Store API keys in a dedicated per-user YAML file](./entries/DEC-credential-storage.yaml) | active |
+| [Look up API keys by the binding's service ID](./entries/DEC-service-credentials.yaml) | active |
 | [Select Gateway L4 model configurations by binding ID](./entries/DEC-gateway-binding-selection.yaml) | active |
 | [Keep one binding snapshot per Gateway instance](./entries/DEC-gateway-binding-snapshot.yaml) | active |
+| [List direct Chat options offline from Gateway registrations](./entries/DEC-gateway-chat-options.yaml) | active |
+| [Declare Chat effort options on the selected binding](./entries/DEC-chat-effort.yaml) | active |
+| [Discover Agent effort options from the session](./entries/DEC-agent-effort.yaml) | active |
 | [Let agents maintain decision and knowledge indexes](./entries/DEC-project-memory-indexes.yaml) | active |
 | [Start with human-led reviews of project memory](./entries/DEC-project-memory-review.yaml) | active |
 | [Test a standing reminder for project memory](./entries/DEC-project-memory-writing.yaml) | active |

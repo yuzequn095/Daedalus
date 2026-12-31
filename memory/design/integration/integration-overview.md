@@ -34,9 +34,9 @@ These examples illustrate possible configurations. We have yet to test either pa
 
 ## Gateway Architecture
 
-**Gateway** provides an in-process Python entry point for direct model calls. The design keeps [direct model calls and agent sessions independent](../../decisions/entries/DEC-gateway-access.yaml). Agent access and Nebula integration are planned separately.
+**Gateway** provides an in-process Python entry point for direct model calls. The design keeps [direct model calls and agent sessions independent](../../decisions/entries/DEC-gateway-access.yaml). Agent access is still planned.
 
-Read upward to see what each layer makes available. The diagram includes proposed integrations. The verified path uses Qwen3-1.7B, self-hosted llama.cpp, the Chat Completions adapter and `Gateway.chat` on Windows.
+Read upward to see what each layer makes available. Solid arrows show offline discovery and the local Chat path. On Windows we verified Qwen3-1.7B through llama.cpp, the Chat Completions adapter and `Gateway.chat`. The user also reports a successful conversation through Nebula's Python bridge on Windows. Dotted arrows show proposed extensions.
 
 ```mermaid
 flowchart BT
@@ -46,31 +46,34 @@ flowchart BT
     end
     subgraph L2["L2 · Serving"]
         Managed["Managed services"]
-        Self["Self-hosted services"]
+        Self["Self-hosted services (llama.cpp)"]
     end
     subgraph L3["L3 · Integration"]
         Models["Model bindings"]
         API["Model API adapters"]
-        Agents["Agent adapters (proposed)"]
+        Agents["Agent adapters"]
     end
     subgraph L4["L4 · Access"]
         Direct["Chat by binding ID"]
-        Session["Agent access (proposed)"]
+        Options["Offline Chat options (L1 and L2 names)"]
+        Session["Agent access"]
         G["Gateway"]
     end
-    Closed --> Managed
-    Open --> Managed
+    Closed -.-> Managed
+    Open -.-> Managed
     Open --> Self
-    Managed --> Models
+    Managed -.-> Models
     Self --> Models
     Models --> API
     API --> Direct
-    External["External agents"] --> Agents
-    Agents --> Session
+    Models --> Options
+    Options --> G
+    External["External agents"] -.-> Agents
+    Agents -.-> Session
     Direct --> G
-    Session --> G
-    G --> N["Nebula (proposed)"]
-    G --> E["Experiments"]
+    Session -.-> G
+    G --> B["Python bridge"] --> N["Nebula (user report)"]
+    G --> E["Python experiments"]
 ```
 
 ### L1 · Model
@@ -122,7 +125,7 @@ L1 registers models and L2 registers services independently. Matching a model to
 
 ### L3 · Integration
 
-**How can Daedalus reach a specific deployment or agent?** L3 connects a service configuration to the protocol used by the caller (rows 06 and 09). The first local model call needs no credentials. Authentication in row 07 remains future work.
+**How can Daedalus reach a specific deployment or agent?** L3 connects a service configuration to the protocol used by the caller (rows 06 and 09). The local path needs no credentials. We have chosen how to store and associate API keys for future authenticated calls (row 07).
 
 - Callers can independently load the L1 model registry, L2 service registry and L3 binding registry.
 - An L3 **Binding** describes one way to reach a model through a service. Callers can [list bindings and look one up by ID offline](../../../daedalus/gateway/README.md#bindings).
@@ -160,6 +163,27 @@ The explicit `id` must be unique. We suggest `{model}-{service}[-{variant}]` for
 
 Here, `model_id` refers to the L1 model and `service_id` to the L2 service. The binding registry checks only the structure of each Binding. It stores these IDs and `protocol` as strings without checking either registry or adapter support. Looking up a Binding makes no network requests and says nothing about model readiness.
 
+#### Credentials and authentication
+
+**Storage.** We chose [a dedicated user directory](../../decisions/entries/DEC-credential-storage.yaml) for API keys. Credential loading and authentication remain unimplemented.
+
+| Storage option | Benefit | Cost |
+|---|---|---|
+| Environment variables | No application file to manage | A desktop process may inherit a different environment from the terminal. |
+| A · Single file in the user's home directory | One simple path | General settings would have to share the secret file or add more files at the top level. |
+| **B · Dedicated user directory** | One predictable location with separate permissions for secrets and future settings | The user must protect a plaintext file. |
+| System credential manager | Can use OS protection for secrets | Requires platform-specific integration. Revisit if plaintext storage is unacceptable. |
+
+The only file planned now is `~/.daedalus/credentials.yaml` (`%USERPROFILE%\.daedalus\credentials.yaml` on Windows). We can reuse PyYAML and avoid relying on shell variables reaching the desktop app. Introduce `config.yaml` only when there are general settings to store. Restrict local access to the owning user. Keep the file out of version control and synced folders. Never expose keys to clients or logs.
+
+```yaml
+openrouter: {api_key: "<placeholder>"}
+```
+
+**Association.** We chose [option A, lookup by service ID](../../decisions/entries/DEC-service-credentials.yaml). Daedalus will match the binding's exact `service_id` to an entry like the placeholder above. All models on one service can share a single API key. Public bindings contain no secrets. Option B would add an explicit `credential_ref` to maintain on each binding. Revisit it when one service needs multiple accounts.
+
+Send only the selected credential and only to a trusted destination for that service. Before implementing authentication, decide how to restrict destinations, where to resolve credentials (inside Gateway or in a separate module) and how to report authentication failures safely. We plan to use the AWS SDK credential chain for Bedrock and Codex's own login for agent sessions.
+
 #### Chat Completions adapter
 
 For direct L3 access, the caller looks up a Binding and passes it to [`chat_completions(binding, messages)`](../../../daedalus/gateway/adapters/openai_chat_completions.py). The function checks `binding.protocol` for `openai-chat-completions` before making a request. It needs no model or service registry. Other services that implement the same protocol could reuse this adapter. So far we have verified only local llama.cpp with Qwen3-1.7B on Windows.
@@ -184,7 +208,7 @@ The [Python experiment](../../../daedalus/gateway/README.md#python-chat-completi
 
 For example, `qwen3-1.7b-llama-cpp` uses `http://127.0.0.1:9931/v1` and the alias `qwen3-local`. A second, hypothetical binding `qwen3-1.7b-llama-cpp-lab` could use `https://lab.example.invalid/v1` and `qwen3-lab`. Both would refer to `qwen/qwen3-1.7b` and `llama-cpp`. Only the first is registered.
 
-An [explicit binding ID](../../decisions/entries/DEC-gateway-binding-selection.yaml) removes this ambiguity. Revisit B when Gateway needs to select deployments automatically, or C when callers need to specify a model and a service together. Nebula could map a user's selection to a binding ID. The UI design can wait.
+An [explicit binding ID](../../decisions/entries/DEC-gateway-binding-selection.yaml) removes this ambiguity. Revisit B when Gateway needs to select deployments automatically, or C when callers need to specify a model and a service together.
 
 #### How callers use Gateway
 
@@ -193,33 +217,50 @@ An [explicit binding ID](../../decisions/entries/DEC-gateway-binding-selection.y
 | A · Function | `chat(binding_id, messages)` | A standalone function can reload on each call. This keeps the interface small but repeats file reads. |
 | **B · Instance (Preferred)** | `gateway.chat(binding_id, messages)` | Each instance owns a stable snapshot. Its explicit lifetime keeps configuration management easy to follow and extend. Create a new instance after edits. |
 
-`Gateway()` loads [one binding snapshot per instance](../../decisions/entries/DEC-gateway-binding-snapshot.yaml) offline. Calls reuse it without consulting L1 or L2. Revisit a standalone function if callers need the latest files on every call and repeated reads are acceptable.
+`Gateway()` loads [one binding snapshot per instance](../../decisions/entries/DEC-gateway-binding-snapshot.yaml) offline. Direct `chat()` calls reuse it without consulting L1 or L2. Revisit a standalone function if callers need the latest files on every call and repeated reads are acceptable.
 
 An unknown ID or an unsupported protocol raises `ValueError` before dispatch. There is no default or fallback binding. The adapter retains responsibility for HTTPX, loopback proxy isolation, timeouts and response parsing. Its exceptions propagate to the caller.
 
-**Response.** We prefer to return the adapter's existing `ChatResponse` directly. This preserves `content` and `finish_reason`, including `length` and `None`. Consider a separate public response type or wrapper when real adapters produce different result structures. Agent sessions may expose progress, tool activity, approval requests and cancellation, so their results can evolve independently.
+**Response.** Gateway returns the adapter's existing `ChatResponse` directly. This preserves `content` and `finish_reason`, including `length` and `None`. Consider a separate public response type or wrapper when real adapters produce different result structures. Agent sessions may expose progress, tool activity, approval requests and cancellation, so their results can evolve independently.
 
-**Transport.** We prefer an in-process Python library. Gateway opens no listening port. The separate llama.cpp server handles inference. If Nebula needs to call Gateway from another process, we can compare HTTP with other forms of interprocess communication (IPC).
+**Transport.** Nebula's Python bridge imports Gateway in process. Gateway opens no listening port. The separate llama.cpp server handles inference.
 
 #### Possible Nebula interactions
 
-Nebula could offer two modes. Each selector depends on the preceding choice.
+**Current Chat.** Nebula manages history. Its Python bridge maps a hard-coded `modelId` to the local binding ID and calls `Gateway.chat` with the ordered messages. The user's Windows report covers this path only.
+
+**Offline discovery in Gateway.** [`Gateway.list_chat_options()`](../../../daedalus/gateway/README.md#offline-chat-options) returns a tuple of [read-only options](../../decisions/entries/DEC-gateway-chat-options.yaml) in binding ID order. Each option contains a binding ID and the IDs and names of its family, model and service. Daedalus remains the single source of registrations. A client can present choices without knowing endpoints, protocols or service-specific aliases.
+
+Each query resolves the instance's binding snapshot against fresh L1 and L2 registrations by exact ID. It skips bindings with missing references or unsupported protocols, keeping one option per eligible binding even if several share a model. No matches yield `()`. Registry errors still propagate. The query neither reads credentials nor contacts services, so it cannot establish reachability, authorization or balance.
+
+**Client plan.** Nebula's bridge will call the query. Nebula will display the names and return the chosen `binding_id` unchanged. The bridge will call `gateway.chat(binding_id=selected_binding_id, messages=messages)` and preserve `content` and `finish_reason`. The client supplies neither a request template nor an endpoint. Dynamic selection still needs integration testing.
 
 | Mode | Selection in Nebula | How the request runs |
 |---|---|---|
-| Chat | Model family → model → optional effort | Nebula could pass the selected binding ID and messages to Gateway. |
-| Agent | Agent → supported model (if selectable) → optional effort | Gateway could open a session through ACP or a native interface. The agent may use Bedrock through its own configuration. |
+| Chat | Model family → model → optional effort | The selected option identifies a binding. Gateway dispatches by protocol. |
+| Agent (planned) | Agent → model if selectable → optional effort | An agent session controls the provider and available models. Skip model selection for a fixed model. |
 
-If several bindings serve the same model, Nebula could show the active binding and let the user switch. It could limit reasoning effort options to those the selected binding or [agent session](https://agentclientprotocol.com/protocol/session-config-options) exposes and skip the model selector for agents with a fixed model.
+#### Reasoning effort
+
+We chose different sources for the two modes. Effort fields, controls and default behavior remain open.
+
+| Source | Trade-off | Decision |
+|---|---|---|
+| A · Fixed L1 model property | Easy to share, but different ways to access the same model may expose different options. | Revisit only if support proves independent of access. |
+| B · L3 Binding declaration | Available offline and specific to a service and protocol. Revisit runtime discovery if declarations frequently go stale. | [Chat](../../decisions/entries/DEC-chat-effort.yaml) will use the selected binding. |
+| C · Runtime discovery | Reflects the active session but requires a live exchange and updates. | [Agent](../../decisions/entries/DEC-agent-effort.yaml) will read [session options](https://agentclientprotocol.com/protocol/session-config-options) and refresh them when the model changes. |
 
 ### Execution paths and control
 
-Here the arrows follow a request. Solid arrows show the verified Python path. Dotted arrows show possible extensions. A custom agent could reuse the same bindings as Chat. An external agent such as Codex could manage its own provider without registering the underlying model in Gateway.
+Here the arrows follow a request. Solid arrows show the verified Python calls and the user-reported Nebula path. Dotted arrows show planned dynamic selection in Nebula and possible extensions. A custom agent could reuse the same bindings as Chat. An external agent such as Codex could manage its own provider without registering the underlying model in Gateway.
 
 ```mermaid
 flowchart TD
     E["Python caller"] --> G["Gateway"]
-    N["Nebula"] -.-> G
+    N["Nebula (history)"] --> B["Python bridge"]
+    B -->|Fixed modelId mapping| G
+    B -. Dynamic selection .-> G
+    G -->|List Chat options| O["Registered IDs and names (offline)"]
     G -->|Chat by binding ID| M["Binding lookup and model adapter"]
     G -. Custom agent .-> H["Custom harness"]
     H -.-> M
@@ -242,14 +283,30 @@ flowchart TD
 
 For the Project Memory question above, a direct caller supplies the excerpt. Codex can search the workspace with permission. A custom harness could retrieve the excerpt through a Memory module and pass it to the same model binding as the direct caller.
 
+### Initial direct models and first agent
+
+We selected these eight direct models. The service paths are plans and have yet to be verified. Decision and Execution are temporary usage labels with no routing semantics. Keep them out of L1.
+
+| Use | Model | Planned service |
+|---|---|---|
+| Decision | GPT-6.3 Astra | OpenAI API |
+| Decision | Claude Opus 5.6 | Amazon Bedrock |
+| Decision | Gemini 4 Carbon | Google's official API |
+| Execution | DeepSeek V4.1 Flash 1214 | OpenRouter |
+| Execution | MiniMax M4 | OpenRouter |
+| Execution | Kimi K3.1 Pro | OpenRouter |
+| Execution | GLM-5.4 | OpenRouter |
+| Execution | Qwen4-35B-A3B | OpenRouter |
+
+**First agent.** Codex is a separate path from direct GPT calls through the OpenAI API. One candidate connects an ACP client through [codex-acp](https://github.com/agentclientprotocol/codex-acp) to [Codex App Server](https://developers.openai.com/codex/app-server/), as shown above. This differs from the CLI example in the [Integration Map](#integration-map). Keep Codex's dynamic model list in the session and avoid duplicating it as Chat registrations.
+
 ### Proposed development order
 
-1. Verify local inference directly with Qwen3-1.7B and llama.cpp. Both the English and Chinese prompts produced correct final answers on Windows. macOS verification is pending.
-2. Register a local Binding and look it up offline by ID. This works now for Qwen3-1.7B on llama.cpp. Cross-registry reference validation is deferred.
-3. Verify the Chat Completions adapter with the same two requests. Both passed on Windows using the registered local Binding.
-4. Call the model by binding ID through L4. In the [Windows Gateway run](../../../daedalus/gateway/README.md#gateway-chat-by-binding-id), one instance handled both independent calls. They returned `42` and `北京` with `finish_reason` equal to `stop`. Both answers matched.
-5. Add models and provider APIs to test which bindings and adapters we can reuse.
+1. **Local path complete on Windows.** Direct llama.cpp requests, offline binding lookup, the Chat Completions adapter and [L4 calls](../../../daedalus/gateway/README.md#gateway-chat-by-binding-id) worked with Qwen3-1.7B. One Gateway instance returned `42` and `北京` on independent calls, both with `stop`. The user reports successful Nebula Chat. macOS remains unverified.
+2. **Gateway discovery verified offline.** The packaged registrations yielded one option for `qwen3-1.7b-llama-cpp`. All seven fields matched the [bridge contract](../../../daedalus/gateway/README.md#offline-chat-options). Next, replace the fixed mapping in Nebula and verify dynamic selection with this binding.
+3. **Authenticate the first managed call.** Resolve the open [credential questions](#credentials-and-authentication) and implement authentication. Verify DeepSeek V4.1 Flash 1214 on OpenRouter through Nebula before removing Qwen3-1.7B and its binding. Preserve the local trial results.
+4. **Expand coverage.** Add the other four OpenRouter models. Test whether compatible models can be added mainly through registration by tracking any required adapter changes. Follow with Chat effort, the Codex integration and the three flagship direct APIs. Adjust the order as results come in.
 
-Coordinate Nebula integration separately. Initially, Nebula would keep conversation history in memory and pass the messages to Gateway with each request.
+Defer the same-model, multiple-binding experiment and selector until a real choice of deployments needs testing. Revisit automatic llama.cpp startup when managing a local service becomes necessary.
 
-Continue studying Codex over ACP independently through [codex-acp](https://github.com/agentclientprotocol/codex-acp) and [Codex App Server](https://developers.openai.com/codex/app-server/). This path uses a different interface from the CLI in example B.
+As Integration evolves, update the relevant sections here with new decisions, alternatives, costs and verification results. Keep stable choices in [Decisions](../../decisions/INDEX.md) and append dated evidence to the [logs](../../logs/logs-guide.md).
