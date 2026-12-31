@@ -1,16 +1,15 @@
 # Project State
 
-Last updated: 2026-12-30
+Last updated: 2026-12-31
 
 ## Current Focus
 
-- For [Consolidation and Review](./design/memory/memory-structured-documents.md#consolidation-and-review), observe which lessons [human reviewers](./decisions/entries/DEC-project-memory-review.yaml) would keep and whether agents revisit records on their own as they finish tasks.
-- For [Retrieval and Use](./design/memory/memory-structured-documents.md#retrieval-and-use), test whether agents can find relevant decisions and knowledge through the indexes and check the original records before using them.
+- Use [structured documents](./design/memory/memory-structured-documents.md) in daily work, with [people leading reviews](./decisions/entries/DEC-project-memory-review.yaml) of what to keep or revise.
 - For [Model & Agent Integration](./design/integration/integration-overview.md), replace Nebula's fixed mapping with Chat options from Gateway while keeping [agent access independent](./decisions/entries/DEC-gateway-access.yaml).
 
 ## Progress
 
-We completed the first round of [Representation and Storage](./design/memory/memory-overview.md#memory-lifecycle). The [initializer](../daedalus/memory/structured_documents/README.md#initialization) now includes empty [agent-maintained indexes](./decisions/entries/DEC-project-memory-indexes.yaml) and entry directories for Decisions and Knowledge.
+We completed the initial design for all four [memory lifecycle activities](./design/memory/memory-overview.md#memory-lifecycle). Daedalus and [new projects](../daedalus/memory/structured_documents/README.md#initialization) now use a [handoff reminder](./decisions/entries/DEC-project-memory-handoff.yaml). Agents decide what to update. Automated review remains a design option.
 
 Gateway's L1 model, L2 service and [L3 binding](./decisions/entries/DEC-model-binding.yaml) registries load independently offline. L4 now accepts a [binding ID](./decisions/entries/DEC-gateway-binding-selection.yaml) and messages through `Gateway.chat`. Each instance uses [one binding snapshot](./decisions/entries/DEC-gateway-binding-snapshot.yaml) and dispatches by protocol. Callers can still use the [L3 adapter](./decisions/entries/DEC-model-adapter.yaml) directly.
 
@@ -22,6 +21,6 @@ We chose [local API key storage and service ID lookup](./design/integration/inte
 
 ## Next Steps
 
-Watch for missed or redundant updates despite the [standing reminder](./decisions/entries/DEC-project-memory-writing.yaml). Track whether agents keep indexes current and repair omissions on their own or after a human reminder.
+Watch for missed or redundant updates. Check whether agents find the right records, confirm they still apply and keep the [decision and knowledge indexes](./decisions/entries/DEC-project-memory-indexes.yaml) current.
 
 Connect Nebula's Python bridge to the query and verify dynamic selection by binding ID. Then [design and implement authentication](./design/integration/integration-overview.md#credentials-and-authentication). Keep Qwen3-1.7B and its binding until [DeepSeek on OpenRouter works through Nebula](./design/integration/integration-overview.md#proposed-development-order).

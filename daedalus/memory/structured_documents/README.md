@@ -4,20 +4,41 @@ Daedalus provides starter documents for software projects. A planned Nebula inte
 
 ## Initialization
 
-Initialize at project creation or on explicit request. Opening a project uses its existing layout.
+Initialize at project creation or, for existing projects, only on explicit request. Opening a project leaves its layout intact. People and agents edit the files directly.
 
-People and agents edit the files directly. They can change formats, add or remove directories, and merge or delete records. We will observe how projects maintain these documents before deciding which tools to add.
+Run the examples from the source repository root with Python 3.10 or later (standard library only). The target project directory must already exist.
 
-Run from the source repository root with Python 3.10 or later. Only the standard library is needed.
+### Command line
+
+Replace `.` with the target directory. The first command previews changes without writing. The second creates missing files and directories.
 
 ```sh
 python -m daedalus.memory.structured_documents init --root . --dry-run
 python -m daedalus.memory.structured_documents init --root .
 ```
 
-Replace `.` with an existing project directory. The preview lists missing files and directories without writing. Initialization stops before writing if preflight finds conflicts.
+### Python API
 
-For Decisions and Knowledge, initialization adds an empty `INDEX.md` and an `entries/` directory wherever missing. It preserves existing files, leaves records in place and never builds indexes from their contents.
+Set `project_root` to the target directory as a `str` or `pathlib.Path`.
+
+```python
+from daedalus.memory.structured_documents import initialize
+
+plan = initialize(project_root, dry_run=True)
+print(plan.pending, plan.conflicts)
+```
+
+After reviewing the plan, call `result = initialize(project_root)` to add missing items.
+
+`InitializationResult` lists targets still to create in `pending`, newly created paths in `created` and errors by path in `conflicts`. A path in `skipped` means only that the target already exists.
+
+Preflight conflicts prevent all writes. A later write error can leave partial results.
+
+### Existing projects
+
+If initialization skips `AGENTS.md` or `OVERVIEW.md`, check that they guide agents to project memory and merge any missing guidance by hand. Verify ignore rules before using `memory/drafts/` for local drafts.
+
+For Decisions and Knowledge, initialization adds a blank `INDEX.md` and an `entries/` directory wherever missing. It leaves existing records in place and never rebuilds indexes.
 
 ## Recovering an interrupted append
 
