@@ -4,8 +4,7 @@
 
 Daedalus is an evolving intelligence infrastructure built through research-driven development. Its architecture is intentionally open to change.
 
-See [OVERVIEW.md](./OVERVIEW.md) for navigation and task guidance.
-Before finishing, update project memory with any new context the next contributor needs.
+Before finishing each task, use the Project Memory section of [OVERVIEW.md](./OVERVIEW.md) to check which records need updating, especially state and decisions. Follow the relevant guides and update only affected records and indexes.
 
 ## Engineering Principles
 
