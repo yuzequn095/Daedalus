@@ -1,6 +1,6 @@
 # Gateway registries and model access
 
-Use [`Gateway.chat`](#gateway-chat-by-binding-id) to call a model by binding ID. You can also inspect registrations offline or [call the L3 adapter directly](#python-chat-completions-adapter).
+Use [`Gateway.list_chat_options`](#offline-chat-options) to discover direct Chat options and [`Gateway.chat`](#gateway-chat-by-binding-id) to call a model by binding ID. You can also inspect registrations offline or [call the L3 adapter directly](#python-chat-completions-adapter).
 
 From the repository root with Python 3.10 or later, install the Gateway dependencies. The registries use PyYAML. Only the [Chat Completions adapter](#python-chat-completions-adapter) imports HTTPX.
 
@@ -8,7 +8,45 @@ From the repository root with Python 3.10 or later, install the Gateway dependen
 python -m pip install -r daedalus/gateway/requirements.txt
 ```
 
-Run the three registry examples below from the same directory. The model, service and binding registries load independently, offline and without credentials. Each returns a read-only snapshot and lists records as a tuple in ascending ID order.
+Run the examples below from the same directory. The model, service and binding registries load independently, offline and without credentials. Each returns a read-only snapshot and lists records as a tuple in ascending ID order.
+
+## Offline Chat options
+
+Run this in Python without starting a model server. The query reads registrations locally. It never loads credentials, imports HTTPX or probes a service.
+
+```python
+from daedalus.gateway import ChatOption, Gateway
+
+gateway = Gateway()
+options: tuple[ChatOption, ...] = gateway.list_chat_options()
+for option in options:
+    print(option.binding_id, option.family_name, option.model_name, option.service_name)
+```
+
+Each frozen `ChatOption` has seven non-blank string fields. The current registration returns a one-item tuple containing this record.
+
+```python
+ChatOption(
+    binding_id="qwen3-1.7b-llama-cpp",
+    family_id="qwen/qwen3",
+    family_name="Qwen3",
+    model_id="qwen/qwen3-1.7b",
+    model_name="Qwen3-1.7B",
+    service_id="llama-cpp",
+    service_name="llama.cpp",
+)
+```
+
+The tuple contains one entry per binding in ascending `binding_id` order, even when bindings share a model. The query skips unsupported protocols and missing model, family or service references. Only `openai-chat-completions` is supported today. Valid registries with no matches yield `()`. Invalid YAML, duplicate IDs and missing registry directories still raise `ValueError`. A listed option gives no guarantee of connectivity, authorization or account balance.
+
+Display the names and keep the user's selected `binding_id` exactly as returned. Treat all IDs as opaque. The option omits the endpoint, protocol, service model ID, secrets and local paths. When the user sends a message, pass the selected ID and the full conversation in order to the same Gateway instance. This step requires a running service.
+
+```python
+reply = gateway.chat(binding_id=selected_binding_id, messages=messages)
+print(reply.content, reply.finish_reason)
+```
+
+Gateway never chooses a default, substitutes another binding or changes the target on failure.
 
 ## Models
 
@@ -64,7 +102,7 @@ The local binding stores the llama.cpp alias `qwen3-local` in `service_model_id`
 
 After editing the files, call the corresponding loader again to get a new snapshot. Existing snapshots stay unchanged. Pass a directory to `load_registry(path)`, `load_service_registry(path)` or `load_binding_registry(path)` to read a separate collection. Invalid registrations raise `ValueError` with the source location.
 
-Each `Gateway()` loads the default binding registry once, offline, without importing HTTPX. Calls on that instance reuse its read-only snapshot. After changing binding YAML, create a new instance to pick up the edits.
+Each `Gateway()` loads the default binding registry once, offline, without importing HTTPX. Both methods reuse this snapshot. Create a new instance to pick up binding edits. Each `list_chat_options()` call reads the current model and service registrations to resolve IDs and names. Construction and direct `chat()` calls need neither registry.
 
 ## Local inference with llama.cpp
 

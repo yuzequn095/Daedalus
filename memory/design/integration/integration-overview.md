@@ -36,7 +36,7 @@ These examples illustrate possible configurations. We have yet to test either pa
 
 **Gateway** provides an in-process Python entry point for direct model calls. The design keeps [direct model calls and agent sessions independent](../../decisions/entries/DEC-gateway-access.yaml). Agent access is still planned.
 
-Read upward to see what each layer makes available. Solid arrows trace the local Chat path. On Windows we verified Qwen3-1.7B through llama.cpp, the Chat Completions adapter and `Gateway.chat`. The user also reports a successful conversation through Nebula's Python bridge on Windows. Dotted arrows show proposed extensions.
+Read upward to see what each layer makes available. Solid arrows show offline discovery and the local Chat path. On Windows we verified Qwen3-1.7B through llama.cpp, the Chat Completions adapter and `Gateway.chat`. The user also reports a successful conversation through Nebula's Python bridge on Windows. Dotted arrows show proposed extensions.
 
 ```mermaid
 flowchart BT
@@ -55,7 +55,7 @@ flowchart BT
     end
     subgraph L4["L4 · Access"]
         Direct["Chat by binding ID"]
-        Options["Offline Chat options (planned)"]
+        Options["Offline Chat options (L1 and L2 names)"]
         Session["Agent access"]
         G["Gateway"]
     end
@@ -66,8 +66,8 @@ flowchart BT
     Self --> Models
     Models --> API
     API --> Direct
-    Models -.-> Options
-    Options -.-> G
+    Models --> Options
+    Options --> G
     External["External agents"] -.-> Agents
     Agents -.-> Session
     Direct --> G
@@ -229,9 +229,11 @@ An unknown ID or an unsupported protocol raises `ValueError` before dispatch. Th
 
 **Current Chat.** Nebula manages history. Its Python bridge maps a hard-coded `modelId` to the local binding ID and calls `Gateway.chat` with the ordered messages. The user's Windows report covers this path only.
 
-**Planned discovery.** The bridge will call `Gateway.list_chat_options()` offline. Daedalus will supply one option per supported direct Chat binding with resolvable model, family and service references. This keeps registrations in one repository. Listing an option will say nothing about reachability, authorization or balance.
+**Offline discovery in Gateway.** [`Gateway.list_chat_options()`](../../../daedalus/gateway/README.md#offline-chat-options) returns a tuple of [read-only options](../../decisions/entries/DEC-gateway-chat-options.yaml) in binding ID order. Each option contains a binding ID and the IDs and names of its family, model and service. Daedalus remains the single source of registrations. A client can present choices without knowing endpoints, protocols or service-specific aliases.
 
-**Client plan.** Nebula will display the names and return the chosen `binding_id` unchanged. The bridge will call `gateway.chat(binding_id=selected_binding_id, messages=messages)` and preserve `content` and `finish_reason`. The client supplies neither a request template nor an endpoint. Dynamic selection still needs integration testing.
+Each query resolves the instance's binding snapshot against fresh L1 and L2 registrations by exact ID. It skips bindings with missing references or unsupported protocols, keeping one option per eligible binding even if several share a model. No matches yield `()`. Registry errors still propagate. The query neither reads credentials nor contacts services, so it cannot establish reachability, authorization or balance.
+
+**Client plan.** Nebula's bridge will call the query. Nebula will display the names and return the chosen `binding_id` unchanged. The bridge will call `gateway.chat(binding_id=selected_binding_id, messages=messages)` and preserve `content` and `finish_reason`. The client supplies neither a request template nor an endpoint. Dynamic selection still needs integration testing.
 
 | Mode | Selection in Nebula | How the request runs |
 |---|---|---|
@@ -250,14 +252,15 @@ We chose different sources for the two modes. Effort fields, controls and defaul
 
 ### Execution paths and control
 
-Here the arrows follow a request. Solid arrows show the verified Python calls and the user-reported Nebula path. Dotted arrows show planned discovery and possible extensions. A custom agent could reuse the same bindings as Chat. An external agent such as Codex could manage its own provider without registering the underlying model in Gateway.
+Here the arrows follow a request. Solid arrows show the verified Python calls and the user-reported Nebula path. Dotted arrows show planned dynamic selection in Nebula and possible extensions. A custom agent could reuse the same bindings as Chat. An external agent such as Codex could manage its own provider without registering the underlying model in Gateway.
 
 ```mermaid
 flowchart TD
     E["Python caller"] --> G["Gateway"]
     N["Nebula (history)"] --> B["Python bridge"]
     B -->|Fixed modelId mapping| G
-    B -. List options and return selected binding ID .-> G
+    B -. Dynamic selection .-> G
+    G -->|List Chat options| O["Registered IDs and names (offline)"]
     G -->|Chat by binding ID| M["Binding lookup and model adapter"]
     G -. Custom agent .-> H["Custom harness"]
     H -.-> M
@@ -300,7 +303,7 @@ We selected these eight direct models. The service paths are plans and have yet 
 ### Proposed development order
 
 1. **Local path complete on Windows.** Direct llama.cpp requests, offline binding lookup, the Chat Completions adapter and [L4 calls](../../../daedalus/gateway/README.md#gateway-chat-by-binding-id) worked with Qwen3-1.7B. One Gateway instance returned `42` and `北京` on independent calls, both with `stop`. The user reports successful Nebula Chat. macOS remains unverified.
-2. **Next, replace the fixed mapping.** Implement offline option discovery in Gateway, then integrate dynamic selection in Nebula and verify it with the current local binding.
+2. **Gateway discovery verified offline.** The packaged registrations yielded one option for `qwen3-1.7b-llama-cpp`. All seven fields matched the [bridge contract](../../../daedalus/gateway/README.md#offline-chat-options). Next, replace the fixed mapping in Nebula and verify dynamic selection with this binding.
 3. **Authenticate the first managed call.** Resolve the open [credential questions](#credentials-and-authentication) and implement authentication. Verify DeepSeek V4.1 Flash 1214 on OpenRouter through Nebula before removing Qwen3-1.7B and its binding. Preserve the local trial results.
 4. **Expand coverage.** Add the other four OpenRouter models. Test whether compatible models can be added mainly through registration by tracking any required adapter changes. Follow with Chat effort, the Codex integration and the three flagship direct APIs. Adjust the order as results come in.
 

@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from copy import deepcopy
 from dataclasses import FrozenInstanceError, asdict, replace
+from functools import partial
 from pathlib import Path
 from unittest.mock import call, patch
 
@@ -11,7 +12,9 @@ import yaml
 
 from daedalus.gateway import (
     Binding,
+    ChatOption,
     Gateway,
+    ModelRegistry,
     load_binding_registry,
     load_registry,
     load_service_registry,
@@ -330,6 +333,117 @@ class BindingRegistryTests(RegistryTestCase):
             self.assertIn(detail, str(error.exception))
 
 
+class ChatOptionTests(RegistryTestCase):
+    def setUp(self):
+        super().setUp()
+        for folder, loader in (
+            ("models", load_registry),
+            ("services", load_service_registry),
+            ("bindings", load_binding_registry),
+        ):
+            root = self.root / folder
+            root.mkdir()
+            redirect = patch(f"daedalus.gateway.{loader.__name__}", partial(loader, root))
+            redirect.start()
+            self.addCleanup(redirect.stop)
+
+    def write_registrations(self, model="Small", service="Local"):
+        self.write("models/one.yaml", f"""\
+id: series
+name: Series
+models:
+  - {{id: text/A, name: {model}}}
+""")
+        self.write("services/one.yaml", f"id: host\nname: {service}\ntype: self-hosted\n")
+
+    def write_binding(self, filename, binding_id, **overrides):
+        record = {
+            "id": binding_id,
+            "model_id": "text/A",
+            "service_id": "host",
+            "endpoint": "https://example.invalid/v1",
+            "protocol": "openai-chat-completions",
+            "service_model_id": "private-alias",
+        }
+        self.write(f"bindings/{filename}", yaml.safe_dump(record | overrides))
+
+    def test_read_only_options_keep_each_binding_in_id_order(self):
+        self.write_registrations()
+        self.write("models/two.yaml", """\
+id: other
+name: Other
+models:
+  - {id: mini, name: Mini}
+""")
+        self.write("services/two.yaml", "id: cloud\nname: Managed\ntype: managed\n")
+        self.write_binding("first.yaml", "zulu")
+        self.write_binding("second.yaml", "alpha", model_id="mini", service_id="cloud")
+        self.write_binding("third.yaml", "middle", service_model_id="another-alias")
+
+        options = Gateway().list_chat_options()
+        expected = {
+            "binding_id": "zulu",
+            "family_id": "series",
+            "family_name": "Series",
+            "model_id": "text/A",
+            "model_name": "Small",
+            "service_id": "host",
+            "service_name": "Local",
+        }
+        local = ChatOption(**expected)
+        self.assertEqual(
+            options,
+            (
+                ChatOption("alpha", "other", "Other", "mini", "Mini", "cloud", "Managed"),
+                replace(local, binding_id="middle"),
+                local,
+            ),
+        )
+        self.assertEqual(asdict(options[-1]), expected)
+        with self.assertRaises(FrozenInstanceError):
+            options[0].binding_id = "changed"
+
+    def test_skips_unresolved_references_and_unsupported_protocols(self):
+        self.write_registrations()
+        self.write_binding("one.yaml", "wrong-model", model_id="text/a")
+        self.write_binding("two.yaml", "wrong-service", service_id="HOST")
+        self.write_binding("three.yaml", "unsupported", protocol="other")
+        self.write_binding("four.yaml", "valid")
+        gateway = Gateway()
+        self.assertEqual([option.binding_id for option in gateway.list_chat_options()], ["valid"])
+        with patch.object(ModelRegistry, "list_families", return_value=()):
+            self.assertEqual(gateway.list_chat_options(), ())
+
+    def test_empty_registries_and_no_matching_bindings_return_empty_tuples(self):
+        self.assertEqual(Gateway().list_chat_options(), ())
+        self.write_binding("one.yaml", "unresolved")
+        self.assertEqual(Gateway().list_chat_options(), ())
+
+    def test_registry_errors_propagate_even_with_no_bindings(self):
+        gateway = Gateway()
+        (self.root / "models").rmdir()
+        with self.assertRaisesRegex(ValueError, "Expected a model directory"):
+            gateway.list_chat_options()
+        self.write_registrations()
+        self.write("services/two.yaml", "id: [")
+        with self.assertRaisesRegex(ValueError, "invalid YAML"):
+            gateway.list_chat_options()
+        self.write("services/two.yaml", "id: host\nname: Another\ntype: managed\n")
+        with self.assertRaisesRegex(ValueError, "duplicate id 'host'"):
+            gateway.list_chat_options()
+
+    def test_query_refreshes_display_names_but_reuses_binding_snapshot(self):
+        self.write_registrations()
+        self.write_binding("one.yaml", "original")
+        gateway = Gateway()
+        (before,) = gateway.list_chat_options()
+        self.write_binding("one.yaml", "edited")
+        self.write_registrations(model="Renamed", service="Updated")
+        refreshed = replace(before, model_name="Renamed", service_name="Updated")
+        self.assertEqual(gateway.list_chat_options(), (refreshed,))
+        self.assertEqual(Gateway().list_chat_options(), (replace(refreshed, binding_id="edited"),))
+
+
 class GatewayTests(RegistryTestCase):
     binding = Binding(
         id="blue",
@@ -420,7 +534,18 @@ class GatewayTests(RegistryTestCase):
         self.assertIs(error.exception, failure)
         self.adapter.assert_called_once_with(self.binding, messages)
 
-    def test_import_and_initialization_stay_offline_in_a_fresh_process(self):
+    def test_initialization_and_chat_do_not_load_models_or_services(self):
+        messages = [{"role": "user", "content": "Hello"}]
+        with (
+            patch("daedalus.gateway.load_registry") as models,
+            patch("daedalus.gateway.load_service_registry") as services,
+        ):
+            Gateway().chat(binding_id="blue", messages=messages)
+        models.assert_not_called()
+        services.assert_not_called()
+        self.adapter.assert_called_once_with(self.binding, messages)
+
+    def test_import_initialization_and_option_listing_stay_offline_in_a_fresh_process(self):
         code = """\
 import sys
 from unittest.mock import patch
@@ -428,6 +553,8 @@ from unittest.mock import patch
 def require_offline(event, args):
     if event.startswith("socket."):
         raise AssertionError(event)
+    if event == "open" and str(args[0]).casefold().endswith("credentials.yaml"):
+        raise AssertionError("Read credentials")
 
 sys.addaudithook(require_offline)
 with patch("pathlib.Path.read_text", side_effect=AssertionError("Read during import")):
@@ -436,7 +563,8 @@ with patch("pathlib.Path.read_text", side_effect=AssertionError("Read during imp
 gateway.load_registry()
 gateway.load_service_registry()
 gateway.load_binding_registry()
-gateway.Gateway()
+gateway.Gateway().list_chat_options()
+assert "daedalus.gateway.adapters.openai_chat_completions" not in sys.modules
 assert "httpx" not in sys.modules
 """
         subprocess.run(
