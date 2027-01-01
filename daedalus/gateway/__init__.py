@@ -88,6 +88,7 @@ class Binding:
     endpoint: str
     protocol: str
     service_model_id: str
+    auth: str = "none"
 
 
 @dataclass(frozen=True)
@@ -194,6 +195,11 @@ def load_binding_registry(
         binding_id = _required_string(record, "id", location)
         _record_id(binding_id, location, sources)
         context = f"{location} {binding_id!r}"
+        auth = record.get("auth", "none")
+        if auth not in ("none", "bearer"):
+            raise ValueError(f"{context}: auth must be 'none' or 'bearer'")
+        if {"api_key", "credential_ref", "trusted_origin"}.intersection(record):
+            raise ValueError(f"{context}: keep credential settings out of bindings")
         binding = Binding(
             id=binding_id,
             model_id=_required_string(record, "model_id", context),
@@ -201,6 +207,7 @@ def load_binding_registry(
             endpoint=_required_string(record, "endpoint", context),
             protocol=_required_string(record, "protocol", context),
             service_model_id=_required_string(record, "service_model_id", context),
+            auth=auth,
         )
         bindings.append(binding)
 

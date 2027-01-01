@@ -1,12 +1,17 @@
 import json
+import tempfile
+import traceback
 import unittest
 from copy import deepcopy
-from dataclasses import FrozenInstanceError, replace
+from dataclasses import FrozenInstanceError, asdict, replace
+from pathlib import Path
 from unittest.mock import Mock, patch
+from uuid import uuid4
 
 import httpx
+import yaml
 
-from daedalus.gateway import Binding
+from daedalus.gateway import Binding, Gateway, credentials, load_binding_registry
 from daedalus.gateway.adapters.openai_chat_completions import ChatResponse, chat_completions
 
 
@@ -21,6 +26,22 @@ class ChatCompletionsTests(unittest.TestCase):
     )
 
     def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        home = patch.object(Path, "home", return_value=self.root)
+        self.home = home.start()
+        self.addCleanup(home.stop)
+        self.path = self.root / ".daedalus" / "credentials.yaml"
+        self.path.parent.mkdir()
+        self.key = "fixture-" + uuid4().hex
+        self.entry = {"api_key": self.key, "trusted_origin": "https://openrouter.ai"}
+        self.bearer = replace(
+            self.binding,
+            service_id="openrouter",
+            auth="bearer",
+            endpoint="https://OpenRouter.AI:443/api/v1///",
+        )
         self.messages = [{"role": "user", "content": "Private question"}]
         self.send = Mock()
         client_class = httpx.Client
@@ -32,6 +53,188 @@ class ChatCompletionsTests(unittest.TestCase):
         patcher = patch.object(httpx, "Client", make_client)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def write_credentials(self, entries):
+        self.path.write_text(yaml.safe_dump(entries), encoding="utf-8")
+
+    def test_gateway_sends_one_authenticated_request_to_the_checked_url(self):
+        self.write_credentials(
+            {"other": dict(self.entry, api_key="other-" + uuid4().hex), "openrouter": self.entry}
+        )
+        (self.root / "binding.yaml").write_text(
+            yaml.safe_dump(asdict(self.bearer)), encoding="utf-8"
+        )
+        with patch(
+            "daedalus.gateway.load_binding_registry",
+            side_effect=lambda: load_binding_registry(self.root),
+        ):
+            gateway = Gateway()
+        self.home.assert_not_called()
+        messages = [
+            {"role": "user", "content": "first"},
+            {"role": "assistant", "content": "answer"},
+            {"role": "user", "content": "next"},
+        ]
+        choice = {"message": {"content": "  result\n"}, "finish_reason": "length"}
+        self.send.return_value = httpx.Response(200, json={"choices": [choice]})
+        with patch.object(credentials, "get_api_key", wraps=credentials.get_api_key) as resolve:
+            reply = gateway.chat(binding_id=self.bearer.id, messages=messages)
+
+        self.send.assert_called_once()
+        request = self.send.call_args.args[0]
+        self.assertEqual(request.method, "POST")
+        self.assertEqual(str(request.url), "https://openrouter.ai/api/v1/chat/completions")
+        resolve.assert_called_once_with("openrouter", request_url=str(request.url))
+        self.assertEqual(request.headers.get_list("Authorization"), [f"Bearer {self.key}"])
+        self.assertNotIn("Authorization", self.client.headers)
+        self.assertFalse(self.client.follow_redirects)
+        self.assertTrue(self.client.trust_env)
+        self.assertEqual(
+            json.loads(request.content),
+            {"model": "server-alias", "messages": messages, "stream": False},
+        )
+        self.assertEqual(reply, ChatResponse("  result\n", "length"))
+
+    def test_direct_calls_share_by_service_and_reload_keys_after_rotation(self):
+        second = replace(self.bearer, id="second", model_id="other", service_model_id="other")
+        other = replace(self.bearer, id="third", service_id="another-service")
+        second_key = "other-" + uuid4().hex
+        rotated = "rotated-" + uuid4().hex
+        entries = {"openrouter": self.entry, "another-service": dict(self.entry, api_key=second_key)}
+        self.write_credentials(entries)
+        self.send.side_effect = lambda _: httpx.Response(
+            200, json={"choices": [{"message": {"content": "ok"}}]}
+        )
+        for binding in (self.bearer, second, other):
+            chat_completions(binding, self.messages)
+        self.write_credentials(dict(entries, openrouter=dict(self.entry, api_key=rotated)))
+        chat_completions(self.bearer, self.messages)
+        self.assertEqual(
+            [call.args[0].headers["Authorization"] for call in self.send.call_args_list],
+            [f"Bearer {key}" for key in (self.key, self.key, second_key, rotated)],
+        )
+
+    def test_anonymous_calls_never_read_or_send_credentials(self):
+        self.send.side_effect = lambda _: httpx.Response(
+            200, json={"choices": [{"message": {"content": "ok"}}]}
+        )
+        local = replace(self.binding, endpoint="http://127.0.0.1:9931/v1", auth="none")
+        chat_completions(self.binding, self.messages)
+        self.path.write_text("broken: [", encoding="utf-8")
+        chat_completions(local, self.messages)
+        self.write_credentials({local.service_id: self.entry})
+        chat_completions(local, self.messages)
+        self.home.assert_not_called()
+        self.assertEqual(self.send.call_count, 3)
+        for call in self.send.call_args_list:
+            self.assertNotIn("Authorization", call.args[0].headers)
+        self.assertFalse(self.client.trust_env)
+
+    def test_invalid_direct_auth_or_implicit_basic_auth_never_sends(self):
+        for mode in (None, False, [], "basic", "BEARER", "bearer "):
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "auth"):
+                chat_completions(replace(self.binding, auth=mode), self.messages)
+        endpoint = "https://user:private-marker@example.invalid/v1"
+        with self.assertRaises(ValueError) as error:
+            chat_completions(replace(self.binding, endpoint=endpoint), self.messages)
+        self.assertNotIn("private-marker", str(error.exception))
+        self.home.assert_not_called()
+        self.send.assert_not_called()
+
+    def assert_credential_failure(self, binding):
+        with self.assertNoLogs(level="DEBUG"):
+            try:
+                chat_completions(binding, self.messages)
+            except credentials.CredentialError:
+                report = traceback.format_exc()
+                self.assertNotIn(self.key, report)
+                self.assertNotIn("private-marker", report)
+                self.assertNotIn("Authorization:", report)
+            else:
+                self.fail("Expected local credential rejection")
+        self.send.assert_not_called()
+
+    def test_local_credential_failures_never_send_or_fall_back(self):
+        self.assert_credential_failure(self.bearer)
+        with patch.object(Path, "read_text", side_effect=PermissionError(self.key)):
+            self.assert_credential_failure(self.bearer)
+        for data in (
+            b"\xff", f"openrouter: {{api_key: {self.key}, broken: [}}".encode(),
+            f"openrouter: {{api_key: {self.key}, api_key: duplicate}}".encode(),
+        ):
+            self.path.write_bytes(data)
+            self.assert_credential_failure(self.bearer)
+        for entries in (
+            {"other": self.entry},
+            {"openrouter": {"api_key": self.key}},
+            {"openrouter": {"trusted_origin": self.entry["trusted_origin"]}},
+            {"openrouter": dict(self.entry, api_key=self.key + "\r\nInjected: unsafe")},
+            {"openrouter": dict(self.entry, trusted_origin="https://openrouter.ai/api")},
+        ):
+            self.write_credentials(entries)
+            self.assert_credential_failure(self.bearer)
+
+    def test_untrusted_or_ambiguous_endpoints_never_send(self):
+        self.write_credentials({"openrouter": self.entry})
+        for endpoint in (
+            "http://openrouter.ai/api", "https://other.invalid", "https://xopenrouter.ai",
+            "https://openrouter.ai.other.invalid", "https://openrouter.ai:8443",
+            "https://user:private-marker@openrouter.ai", "https://@openrouter.ai",
+            "https://openrouter.ai:", "https://openrouter.ai:+443", "https://[::1",
+            "https://openrouter.ai:private-marker", "https://openrouter.ai?key=private-marker",
+            "https://openrouter.ai#private-marker", "https://openrouter.ai\\@other.invalid",
+            "https://xn--a.example", "https://openrouter.ai/" + "x" * 65536,
+        ):
+            with self.subTest(endpoint=endpoint[:64]):
+                self.assert_credential_failure(replace(self.bearer, endpoint=endpoint))
+
+    def test_bearer_transport_error_keeps_its_type_without_request_secrets(self):
+        self.write_credentials({"openrouter": self.entry})
+        self.send.side_effect = httpx.ReadTimeout(f"private-marker {self.key}")
+        try:
+            chat_completions(self.bearer, self.messages)
+        except httpx.ReadTimeout as error:
+            self.assertNotIn(self.key, traceback.format_exc())
+            self.assertNotIn("Authorization", error.request.headers)
+        else:
+            self.fail("Expected a timeout")
+        self.send.assert_called_once()
+
+    def test_bearer_response_cannot_echo_the_key_to_the_caller(self):
+        self.write_credentials({"openrouter": self.entry})
+        for choice in (
+            {"message": {"content": f"Bearer {self.key}"}},
+            {"message": {"content": "ok"}, "finish_reason": self.key},
+        ):
+            self.send.return_value = httpx.Response(200, json={"choices": [choice]})
+            with self.assertRaisesRegex(ValueError, "echoed a credential") as error:
+                chat_completions(self.bearer, self.messages)
+            self.assertNotIn(self.key, str(error.exception))
+
+    def test_bearer_status_errors_exclude_private_data_and_never_redirect_or_retry(self):
+        self.write_credentials({"openrouter": self.entry})
+        for status in (301, 307, 401, 403):
+            with self.subTest(status=status):
+                self.send.reset_mock()
+                self.send.return_value = httpx.Response(
+                    status, headers={"Location": f"https://other.invalid/{self.key}"},
+                    text=f"private-marker {self.key}",
+                )
+                with self.assertLogs("httpx", level="INFO") as logs:
+                    try:
+                        chat_completions(self.bearer, self.messages)
+                    except httpx.HTTPStatusError as error:
+                        self.assertEqual(error.response.status_code, status)
+                        self.assertIn(str(status), str(error))
+                        self.assertNotIn("Authorization", error.request.headers)
+                        report = traceback.format_exc()
+                    else:
+                        self.fail("Expected an HTTP status error")
+                self.send.assert_called_once()
+                for text in (report, *logs.output):
+                    self.assertNotIn(self.key, text)
+                    self.assertNotIn("private-marker", text)
+                    self.assertNotIn("Authorization:", text)
 
     def test_trust_env_depends_on_the_request_host(self):
         cases = [

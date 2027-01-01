@@ -1,0 +1,11 @@
+id: DEC-binding-auth
+title: Declare the authentication mode on each Gateway binding
+decision: >-
+  Choose anonymous or Bearer authentication explicitly through the L3
+  binding's auth field. Only omission defaults to anonymous access.
+  Reject invalid modes before sending.
+rationale: >-
+  Deployments of one L2 service type can require different authentication.
+  Missing credentials cannot tell us whether anonymous access is intended.
+  Revisit shared connection records if many bindings repeat deployment settings.
+status: active
