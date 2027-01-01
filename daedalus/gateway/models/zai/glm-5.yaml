@@ -1,0 +1,5 @@
+id: zai/glm-5
+name: GLM-5
+models:
+  - id: zai/glm-5.4
+    name: GLM-5.4

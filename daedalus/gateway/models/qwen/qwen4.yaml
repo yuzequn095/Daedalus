@@ -1,0 +1,5 @@
+id: qwen/qwen4
+name: Qwen4
+models:
+  - id: qwen/qwen4-35b-a3b
+    name: Qwen4-35B-A3B

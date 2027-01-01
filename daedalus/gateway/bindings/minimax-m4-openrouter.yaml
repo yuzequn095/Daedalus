@@ -1,0 +1,7 @@
+id: minimax-m4-openrouter
+model_id: minimax/minimax-m4
+service_id: openrouter
+endpoint: https://openrouter.ai/api/v1
+protocol: openai-chat-completions
+service_model_id: minimax/minimax-m4
+auth: bearer
