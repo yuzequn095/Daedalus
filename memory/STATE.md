@@ -5,7 +5,7 @@ Last updated: 2027-01-01
 ## Current Focus
 
 - Use [structured documents](./design/memory/memory-structured-documents.md) in daily work, with [people leading reviews](./decisions/entries/DEC-project-memory-review.yaml) of what to keep or revise.
-- For [Model & Agent Integration](./design/integration/integration-overview.md), prepare the first managed Chat call through OpenRouter while keeping [agent access independent](./decisions/entries/DEC-gateway-access.yaml).
+- For [Model & Agent Integration](./design/integration/integration-overview.md), resolve the local credential failure blocking live verification of the [first five OpenRouter models](./design/integration/integration-overview.md#first-five-openrouter-models). Keep [agent access independent](./decisions/entries/DEC-gateway-access.yaml).
 
 ## Progress
 
@@ -13,14 +13,16 @@ We completed the initial design for all four [memory lifecycle activities](./des
 
 Gateway's L1 model, L2 service and [L3 binding](./decisions/entries/DEC-model-binding.yaml) registries load independently offline. L4 now accepts a [binding ID](./decisions/entries/DEC-gateway-binding-selection.yaml) and messages through `Gateway.chat`. Each instance uses [one binding snapshot](./decisions/entries/DEC-gateway-binding-snapshot.yaml) and dispatches by protocol. Callers can still use the [L3 adapter](./decisions/entries/DEC-model-adapter.yaml) directly.
 
-[`Gateway.list_chat_options()`](../daedalus/gateway/README.md#offline-chat-options) now resolves that snapshot against L1 and L2 offline. The current registrations returned one [read-only option](./decisions/entries/DEC-gateway-chat-options.yaml) for `qwen3-1.7b-llama-cpp`. All seven fields matched the bridge contract.
+[`Gateway.list_chat_options()`](../daedalus/gateway/README.md#offline-chat-options) resolves that snapshot against L1 and L2 offline. Gateway and the Nebula bridge discovered all six [read-only options](./decisions/entries/DEC-gateway-chat-options.yaml) with matching seven-field records. Five use OpenRouter and one uses local llama.cpp.
 
 In the earlier [Windows L4 trial](../daedalus/gateway/README.md#gateway-chat-by-binding-id), one Gateway instance made two independent calls to Qwen3-1.7B through llama.cpp. Both answers matched. The user also reported a successful local conversation through Nebula's original fixed mapping. [Nebula PR #4](https://github.com/yuzequn095/Nebula/pull/4) has since merged. The client now queries Gateway dynamically, manages history and sends the chosen binding ID. The updated client has offline verification only.
 
-The Chat Completions adapter now supports [anonymous and Bearer authentication](./design/integration/integration-overview.md#credentials-and-authentication). Bearer calls resolve a service key against its private trusted HTTPS origin. Direct L3 and L4 paths passed offline tests using temporary keys and a mock transport. Live cloud calls and macOS remain unverified. [Chat and Agent effort sources](./design/integration/integration-overview.md#reasoning-effort) are chosen but unimplemented.
+The Chat Completions adapter supports [anonymous and Bearer authentication](./design/integration/integration-overview.md#credentials-and-authentication). The five OpenRouter models needed only production YAML changes. Each registered binding passed a simulated Gateway call with one shared fixture key. The first live DeepSeek call raised `CredentialError` before sending. No inference POST reached OpenRouter and the other four calls were skipped. Live cloud inference and macOS remain unverified. [Chat and Agent effort sources](./design/integration/integration-overview.md#reasoning-effort) are chosen but unimplemented.
 
 ## Next Steps
 
 Watch for missed or redundant updates. Check whether agents find the right records, confirm they still apply and keep the [decision and knowledge indexes](./decisions/entries/DEC-project-memory-indexes.yaml) current.
 
-Register and verify [DeepSeek V4.1 Flash 1214 on OpenRouter through Nebula](./design/integration/integration-overview.md#proposed-development-order). Keep Qwen3-1.7B and its binding until that succeeds. Track two [integration risks](./design/integration/integration-overview.md#possible-nebula-interactions). Reassigning a binding ID could send history to a different target, and Nebula's 256-character option field limit has no Gateway equivalent.
+Check the [private OpenRouter setup](../daedalus/gateway/README.md#authentication) before a new authorized live trial. Keep Qwen3-1.7B and its binding until DeepSeek V4.1 Flash 1214 completes a real conversation in Nebula. Handle removal separately.
+
+At the [integration review](./design/integration/integration-overview.md#possible-nebula-interactions), address history safety when reassigning binding IDs, Nebula's 256-character field limit, the client's classification of `CredentialError` and HTTP 401/403, and context-limit errors that lose their distinguishing text after Bearer error redaction.

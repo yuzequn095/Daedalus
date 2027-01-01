@@ -12,7 +12,7 @@ Run the examples below from the same directory. The model, service and binding r
 
 ## Offline Chat options
 
-Run this in Python without starting a model server. The query reads registrations locally. It never loads credentials, imports HTTPX or probes a service.
+Run this free, offline example from the repository root. It needs no key or model server. The query reads registrations locally without importing HTTPX or contacting a service.
 
 ```python
 from daedalus.gateway import ChatOption, Gateway
@@ -23,7 +23,17 @@ for option in options:
     print(option.binding_id, option.family_name, option.model_name, option.service_name)
 ```
 
-Each frozen `ChatOption` has seven non-blank string fields. The current registration returns a one-item tuple containing this record.
+The current registrations yield six options. The first five OpenRouter models share one managed service.
+
+| Model | Binding ID | OpenRouter API model ID |
+|---|---|---|
+| DeepSeek V4.1 Flash 1214 | `deepseek-v4.1-flash-1214-openrouter` | `deepseek/deepseek-v4.1-flash-1214` |
+| MiniMax M4 | `minimax-m4-openrouter` | `minimax/minimax-m4` |
+| Kimi K3.1 Pro | `kimi-k3.1-pro-openrouter` | `moonshotai/kimi-k3.1-pro` |
+| GLM-5.4 | `glm-5.4-openrouter` | `z-ai/glm-5.4` |
+| Qwen4-35B-A3B | `qwen4-35b-a3b-openrouter` | `qwen/qwen4-35b-a3b` |
+
+The remaining option is the local llama.cpp registration. It illustrates the seven non-blank string fields on every frozen `ChatOption`.
 
 ```python
 ChatOption(
@@ -39,14 +49,7 @@ ChatOption(
 
 The tuple contains one entry per binding in ascending `binding_id` order, even when bindings share a model. The query skips unsupported protocols and missing model, family or service references. Only `openai-chat-completions` is supported today. Valid registries with no matches yield `()`. Invalid YAML, duplicate IDs and missing registry directories still raise `ValueError`. Bearer bindings appear even without credentials. The seven fields omit authentication settings and give no guarantee of connectivity, authorization or account balance.
 
-Display the names and keep the user's selected `binding_id` exactly as returned. Treat all IDs as opaque. The option omits the endpoint, protocol, service model ID, secrets and local paths. When the user sends a message, pass the selected ID and the full conversation in order to the same Gateway instance. This step requires a running service.
-
-```python
-reply = gateway.chat(binding_id=selected_binding_id, messages=messages)
-print(reply.content, reply.finish_reason)
-```
-
-Gateway never chooses a default, substitutes another binding or changes the target on failure.
+Display the names and keep the user's selected `binding_id` exactly as returned. Treat all IDs as opaque. The option omits the endpoint, protocol, service model ID, secrets and local paths. On send, call `gateway.chat(binding_id=selected_binding_id, messages=messages)` on the same instance with the conversation in order. Gateway never chooses a default or substitutes another binding. See [one potentially billable request](#one-openrouter-request) for a separate example.
 
 ## Models
 
@@ -107,9 +110,25 @@ Both `Gateway.chat` and [direct L3 calls](#python-chat-completions-adapter) use 
 | `auth: none` or omitted | Skip credential lookup and send no Authorization header. The registered Qwen3-1.7B binding uses this mode over loopback HTTP. |
 | `auth: bearer` | Read the selected service's API key, verify the final HTTPS destination and set the Bearer header on that request only. A failed local check stops the call. |
 
-**Private file.** Only Bearer calls read `~/.daedalus/credentials.yaml` (`%USERPROFILE%\.daedalus\credentials.yaml` on Windows). This UTF-8 YAML file holds plaintext keys. Limit file and directory access to the current user. Keep them outside version control and sync folders. Never paste keys into bindings, URLs, chat messages, logs or bug reports. Gateway never creates or edits the file.
+### Set up OpenRouter on Windows
 
-**Example only.** A future binding with `service_id: openrouter` and `auth: bearer` would use this private entry. The placeholder is intentionally invalid. OpenRouter has no registration here. We tested Bearer calls with temporary files and HTTPX MockTransport only.
+All five OpenRouter bindings use `service_id: openrouter` and share one private entry. Only Bearer calls read `%USERPROFILE%\.daedalus\credentials.yaml` (`~/.daedalus/credentials.yaml`). Gateway never creates or edits it.
+
+1. Open [OpenRouter API Keys](https://openrouter.ai/settings/keys), choose **Create Key**, name a regular inference key and consider a small [credit limit](https://openrouter.ai/docs/api_reference/authentication). Copy the key when it appears. Keep it out of shell commands and history, chat, Git, URLs, logs and bug reports.
+2. Run this block in PowerShell. It opens the exact filename in Notepad and creates an empty file only if it is missing. An existing file keeps its contents.
+
+```powershell
+$dir = Join-Path -Path $HOME -ChildPath '.daedalus'
+New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null
+$file = Join-Path -Path $dir -ChildPath 'credentials.yaml'
+if (-not (Test-Path -LiteralPath $file)) {
+    New-Item -ItemType File -Path $file -ErrorAction Stop | Out-Null
+}
+notepad.exe $file
+```
+
+3. Before saving any key, check **Properties → Security** for the folder and file. Limit plaintext access to your own Windows account. Keep both outside repositories and synced folders.
+4. In Notepad, add the following top-level entry once. If `openrouter` already exists, edit that entry in place. Keep other services intact. Replace only the invalid placeholder between the quotes with the key, without a `Bearer` prefix, spaces or line breaks.
 
 ```yaml
 openrouter:
@@ -117,13 +136,47 @@ openrouter:
   trusted_origin: "https://openrouter.ai"
 ```
 
-Choose the trusted origin independently from the public binding. Use an HTTPS hostname or IP address and an optional port, with at most a trailing slash. Use ASCII domain names and brackets around IPv6 addresses. The request may add an API path. The scheme, hostname and effective port must match. Hostname case and an explicit default port of 443 make no difference. Bearer URLs cannot include credentials, queries or fragments. TLS verification stays enabled and the adapter follows no redirects.
+5. Save as UTF-8 using **Ctrl+S**. Check that the filename is `credentials.yaml` and has no extra `.txt` extension. Use spaces for indentation. The trusted origin is exactly `https://openrouter.ai`. The binding supplies `/api/v1` and the adapter appends `/chat/completions`. Neither path belongs in the private entry.
 
-**Troubleshooting**
+### Rotate a key
 
-- For a local `CredentialError`, check file permissions, UTF-8, unique YAML keys and the exact `service_id`. Avoid YAML merges. Provide a single [Bearer token](https://www.rfc-editor.org/rfc/rfc6750#section-2.1) without a prefix or whitespace. For an origin mismatch, verify the provider's destination independently before changing either file.
-- For HTTP 401 or 403, check the provider's key and account permissions. These are remote responses. Bearer errors preserve the HTTP status without passing the original headers or response body to the caller. The adapter rejects replies that echo the key and never retries or falls back to anonymous access.
-- Each Bearer call rereads the file, so a rotated key takes effect on the next call. Models sharing a service use the same entry. There is no environment variable or default account fallback.
+Create a new inference key on the [keys page](https://openrouter.ai/settings/keys). Reopen the same file with the PowerShell block above. Replace only the `api_key` value under `openrouter`, preserve `trusted_origin` and all other entries, then save. The next Bearer call reads the new key immediately. No restart or registration change is needed. Confirm the new key works before revoking the old one. Offline discovery cannot validate a key.
+
+### Troubleshoot authentication
+
+| Signal | What to check |
+|---|---|
+| Local `CredentialError` | No request was sent. Check the path, read access, UTF-8, YAML indentation, exact service ID, unique keys and token format. Avoid YAML merges. There is no environment or account fallback. |
+| Origin mismatch | Verify the destination independently against the [provider's Chat Completions URL](https://openrouter.ai/docs/api/api-reference/chat/create-a-chat-completion). Never change `trusted_origin` just to silence an error. |
+| HTTP 401 / 403 | Check for an invalid or revoked key (401), access restrictions or a policy block (403). |
+| HTTP 402 | Check available credits and any applicable key or spending limits. |
+| HTTP 429 | Check the rate limit and allow time for it to reset. |
+
+Gateway compares the HTTPS scheme, hostname and effective port. Hostname case and an explicit default port of 443 make no difference. Bearer URLs cannot include user information, queries or fragments. TLS verification stays enabled. Bearer errors preserve the [HTTP status](https://openrouter.ai/docs/api_reference/errors-and-debugging) while omitting original headers and response bodies. The adapter rejects replies that echo the key and never follows redirects, retries or switches to anonymous access.
+
+## One OpenRouter request
+
+**This example can incur charges.** After [setting up a key](#set-up-openrouter-on-windows), run it from the repository root only when you intend to send a single new message. Check the [current prices](https://openrouter.ai/api/v1/models) first. Gateway and Nebula do not apply the temporary 4096-token limit used in the [integration experiment](../../memory/design/integration/integration-overview.md#first-five-openrouter-models).
+
+```python
+from daedalus.gateway import Gateway
+
+gateway = Gateway()
+if input("Type SEND for one potentially billable request: ") == "SEND":
+    reply = gateway.chat(
+        binding_id="deepseek-v4.1-flash-1214-openrouter",
+        messages=[{"role": "user", "content": "Reply with only the ASCII text DAEDALUS_OK"}],
+    )
+    print(reply.content == "DAEDALUS_OK", reply.finish_reason)
+```
+
+The first value reports an exact marker match. A formatting difference can still leave a valid non-empty reply. A finish reason of `length` indicates truncation.
+
+### Manual Nebula check
+
+1. Point Nebula at this checkout and reopen the model picker to refresh the options. Check the five OpenRouter models and local Qwen3-1.7B.
+2. Start a **new conversation** and select the intended family and model. Check the displayed name before sending any text.
+3. If you intend to incur a charge, send one synthetic message without prior history. Confirm a non-empty final reply from the selected model and record any truncation. Stop on an error and note its category without copying sensitive details.
 
 ## Reloading
 
