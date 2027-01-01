@@ -11,8 +11,40 @@ from uuid import uuid4
 import httpx
 import yaml
 
-from daedalus.gateway import Binding, Gateway, credentials, load_binding_registry
+from daedalus.gateway import (
+    Binding,
+    ChatOption,
+    Gateway,
+    credentials,
+    load_binding_registry,
+    load_service_registry,
+)
 from daedalus.gateway.adapters.openai_chat_completions import ChatResponse, chat_completions
+
+
+# Expected local family, local model and remote model identities are independent.
+OPENROUTER_MODELS = {
+    "deepseek-v4.1-flash-1214-openrouter": (
+        "deepseek/deepseek-v4", "DeepSeek V4",
+        "deepseek/deepseek-v4.1-flash-1214", "DeepSeek V4.1 Flash 1214",
+        "deepseek/deepseek-v4.1-flash-1214",
+    ),
+    "minimax-m4-openrouter": (
+        "minimax/minimax-m", "MiniMax M", "minimax/minimax-m4", "MiniMax M4",
+        "minimax/minimax-m4",
+    ),
+    "kimi-k3.1-pro-openrouter": (
+        "moonshotai/kimi-k3", "Kimi K3", "moonshotai/kimi-k3.1-pro", "Kimi K3.1 Pro",
+        "moonshotai/kimi-k3.1-pro",
+    ),
+    "glm-5.4-openrouter": (
+        "zai/glm-5", "GLM-5", "zai/glm-5.4", "GLM-5.4", "z-ai/glm-5.4",
+    ),
+    "qwen4-35b-a3b-openrouter": (
+        "qwen/qwen4", "Qwen4", "qwen/qwen4-35b-a3b", "Qwen4-35B-A3B",
+        "qwen/qwen4-35b-a3b",
+    ),
+}
 
 
 class ChatCompletionsTests(unittest.TestCase):
@@ -56,6 +88,52 @@ class ChatCompletionsTests(unittest.TestCase):
 
     def write_credentials(self, entries):
         self.path.write_text(yaml.safe_dump(entries), encoding="utf-8")
+
+    def test_registered_chat_options_resolve_offline_without_credentials(self):
+        options = {option.binding_id: option for option in Gateway().list_chat_options()}
+        self.home.assert_not_called()
+        self.send.assert_not_called()
+        self.assertLessEqual(set(OPENROUTER_MODELS) | {"qwen3-1.7b-llama-cpp"}, options.keys())
+        self.assertEqual(options["qwen3-1.7b-llama-cpp"].service_id, "llama-cpp")
+        self.assertEqual(load_service_registry().get_service("openrouter").type, "managed")
+        bindings = load_binding_registry()
+        for binding_id, expected in OPENROUTER_MODELS.items():
+            with self.subTest(binding_id=binding_id):
+                family_id, family_name, model_id, model_name, remote_id = expected
+                self.assertEqual(
+                    options[binding_id],
+                    ChatOption(
+                        binding_id, family_id, family_name, model_id, model_name,
+                        "openrouter", "OpenRouter",
+                    ),
+                )
+                binding = bindings.get_binding(binding_id)
+                self.assertEqual(binding.endpoint, "https://openrouter.ai/api/v1")
+                self.assertEqual(binding.protocol, "openai-chat-completions")
+                self.assertEqual(binding.auth, "bearer")
+                self.assertEqual(binding.service_model_id, remote_id)
+
+    def test_registered_openrouter_bindings_share_one_key_and_send_exact_model_ids(self):
+        self.write_credentials({"openrouter": self.entry})
+        gateway = Gateway()
+        messages = [{"role": "user", "content": "Example prompt"}]
+        for binding_id, (*_, remote_id) in OPENROUTER_MODELS.items():
+            with self.subTest(binding_id=binding_id):
+                self.send.reset_mock()
+                choice = {"message": {"content": "ok"}, "finish_reason": "stop"}
+                self.send.return_value = httpx.Response(200, json={"choices": [choice]})
+                reply = gateway.chat(binding_id=binding_id, messages=deepcopy(messages))
+
+                self.assertEqual(reply, ChatResponse("ok", "stop"))
+                self.send.assert_called_once()
+                request = self.send.call_args.args[0]
+                self.assertEqual(request.method, "POST")
+                self.assertEqual(str(request.url), "https://openrouter.ai/api/v1/chat/completions")
+                self.assertEqual(request.headers.get_list("Authorization"), [f"Bearer {self.key}"])
+                self.assertEqual(
+                    json.loads(request.content),
+                    {"model": remote_id, "messages": messages, "stream": False},
+                )
 
     def test_gateway_sends_one_authenticated_request_to_the_checked_url(self):
         self.write_credentials(

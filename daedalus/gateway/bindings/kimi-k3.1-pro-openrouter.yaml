@@ -1,0 +1,7 @@
+id: kimi-k3.1-pro-openrouter
+model_id: moonshotai/kimi-k3.1-pro
+service_id: openrouter
+endpoint: https://openrouter.ai/api/v1
+protocol: openai-chat-completions
+service_model_id: moonshotai/kimi-k3.1-pro
+auth: bearer

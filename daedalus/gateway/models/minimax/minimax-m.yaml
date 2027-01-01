@@ -1,0 +1,5 @@
+id: minimax/minimax-m
+name: MiniMax M
+models:
+  - id: minimax/minimax-m4
+    name: MiniMax M4

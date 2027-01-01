@@ -36,7 +36,7 @@ These examples illustrate possible configurations. We have yet to test either pa
 
 **Gateway** provides an in-process Python entry point for direct model calls. The design keeps [direct model calls and agent sessions independent](../../decisions/entries/DEC-gateway-access.yaml). Agent access is still planned.
 
-Read upward to see what each layer makes available. Solid arrows show implemented paths. Dotted arrows show proposals. Earlier Windows trials verified Qwen3-1.7B through llama.cpp, the Chat Completions adapter and `Gateway.chat`. The user also reported a successful conversation through Nebula's earlier bridge. We have tested Bearer authentication only with a simulated transport.
+Read upward to see what each layer makes available. Solid arrows show implemented paths. Dotted arrows show proposals. Earlier Windows trials verified Qwen3-1.7B through llama.cpp, the Chat Completions adapter and `Gateway.chat`. The user also reported a successful conversation through Nebula's earlier bridge. The [first five OpenRouter models](#first-five-openrouter-models) passed discovery and simulated sends. A local credential error blocked live inference before the first POST.
 
 ```mermaid
 flowchart BT
@@ -45,7 +45,7 @@ flowchart BT
         Open["Open weights"]
     end
     subgraph L2["L2 · Serving"]
-        Managed["Managed services"]
+        Managed["Managed services (OpenRouter)"]
         Self["Self-hosted services (llama.cpp)"]
     end
     subgraph L3["L3 · Integration"]
@@ -63,7 +63,7 @@ flowchart BT
     Closed -.-> Managed
     Open -.-> Managed
     Open --> Self
-    Managed -.-> Models
+    Managed --> Models
     Self --> Models
     Models --> API
     Keys -->|Bearer only| API
@@ -182,7 +182,7 @@ Declaring authentication on the L2 service type would force all deployments to s
 
 The only file is `~/.daedalus/credentials.yaml` (`%USERPROFILE%\.daedalus\credentials.yaml` on Windows). Gateway uses PyYAML to read UTF-8, rejects duplicate keys and merges, and never writes this file. Introduce `config.yaml` only when there are general settings to store. Restrict plaintext access to the owning user. Keep the file out of version control and synced folders. Keep keys out of clients and logs.
 
-OpenRouter is an example for [offline tests and setup](../../../daedalus/gateway/README.md#authentication). Its service, models and bindings remain unregistered.
+The five registered OpenRouter bindings share one [private entry](../../../daedalus/gateway/README.md#authentication). The placeholder below is intentionally invalid.
 
 ```yaml
 openrouter:
@@ -202,7 +202,7 @@ The module compares the [scheme, host and effective port](https://www.rfc-editor
 
 #### Chat Completions adapter
 
-For direct L3 access, the caller looks up a Binding and passes it to [`chat_completions(binding, messages)`](../../../daedalus/gateway/adapters/openai_chat_completions.py). The function checks `binding.protocol` for `openai-chat-completions` before making a request. It needs no model or service registry. Other services that implement the same protocol could reuse this adapter. So far we have verified only local llama.cpp with Qwen3-1.7B on Windows.
+For direct L3 access, the caller looks up a binding and passes it to [`chat_completions(binding, messages)`](../../../daedalus/gateway/adapters/openai_chat_completions.py). The function checks `binding.protocol` for `openai-chat-completions` before making a request. It needs no model or service registry. The OpenRouter and llama.cpp bindings share this adapter. Only local llama.cpp with Qwen3-1.7B on Windows has completed a live call so far.
 
 The adapter uses HTTPX to send one POST to the binding's endpoint with `/chat/completions` appended. The anonymous example skips the credentials module, keeps the `/v1` prefix and uses the alias `qwen3-local` from `service_model_id` as the request's `model`. The caller supplies all `messages` in order. The adapter sets `stream` to `false` and retains no conversation history.
 
@@ -255,6 +255,8 @@ Each query resolves the instance's binding snapshot against fresh L1 and L2 regi
 
 - Reassigning a stable binding ID to another target could send existing conversation history there after a reload. Origin checks protect the key, but they cannot confirm where the user intended to send history. Avoid reusing IDs for different targets while we consider how to require reselection.
 - Nebula limits each option field to 256 characters. Gateway requires non-blank strings without a maximum. A registration can therefore pass Gateway checks and fail in Nebula. Agree on a shared limit or client behavior separately.
+- At the integration review, distinguish local `CredentialError` from HTTP 401 and 403 in Nebula. The current bridge reports the former as a bridge failure and both remote statuses as service unavailability.
+- Review context-limit reporting without exposing private responses. Nebula can classify 413 by status, but its checks for context errors on 400, 422 and 500 rely on body text that Bearer error redaction removes.
 
 | Mode | Selection in Nebula | How the request runs |
 |---|---|---|
@@ -273,7 +275,7 @@ We chose different sources for the two modes. Effort fields, controls and defaul
 
 ### Execution paths and control
 
-Here the arrows follow a request. Solid arrows show implemented paths, with a mock transport for Bearer verification. Dotted arrows show future integrations. A custom agent could reuse the same bindings as Chat. An external agent such as Codex could manage its own provider without registering the underlying model in Gateway.
+Here the arrows follow a request. Solid arrows show implemented and exercised paths, with a mock transport for Bearer verification. Dotted arrows show unverified live delivery and future integrations. A custom agent could reuse the same bindings as Chat. An external agent such as Codex could manage its own provider without registering the underlying model in Gateway.
 
 ```mermaid
 flowchart TD
@@ -289,7 +291,7 @@ flowchart TD
     C -->|Rejected| F["CredentialError before sending"]
     C -->|Selected key| T["Adapter sets one Bearer header"]
     T --> Test["MockTransport (offline tests)"]
-    T -.-> Cloud["Cloud service"]
+    T -.-> Cloud["OpenRouter (live delivery unverified)"]
     G -. Custom agent .-> H["Custom harness"]
     H -.-> M
     G -. External agent .-> A["ACP client"]
@@ -311,9 +313,9 @@ For the Project Memory question above, a direct caller supplies the excerpt. Cod
 
 ### Initial direct models and first agent
 
-We selected these eight direct models. The service paths are plans and have yet to be verified. Decision and Execution are temporary usage labels with no routing semantics. Keep them out of L1.
+We selected these eight direct models. The five OpenRouter configurations are registered. The other three paths remain plans. Decision and Execution are temporary usage labels with no routing semantics. Keep them out of L1.
 
-| Use | Model | Planned service |
+| Use | Model | Service |
 |---|---|---|
 | Decision | GPT-6.3 Astra | OpenAI API |
 | Decision | Claude Opus 5.6 | Amazon Bedrock |
@@ -326,13 +328,33 @@ We selected these eight direct models. The service paths are plans and have yet 
 
 **First agent.** Codex is a separate path from direct GPT calls through the OpenAI API. One candidate connects an ACP client through [codex-acp](https://github.com/agentclientprotocol/codex-acp) to [Codex App Server](https://developers.openai.com/codex/app-server/), as shown above. This differs from the CLI example in the [Integration Map](#integration-map). Keep Codex's dynamic model list in the session and avoid duplicating it as Chat registrations.
 
+### First five OpenRouter models
+
+We originally planned to integrate DeepSeek first, then add the other four models. Registering the five together tests whether one managed service, protocol and authentication policy work across developers without changing production Python. It also exercises the actual client catalog with multiple families. A shared credential problem can block all five live checks, so we tested discovery and request construction independently.
+
+On 2027-01-01 the public [model catalog](https://openrouter.ai/api/v1/models) listed all five exact [API IDs](../../../daedalus/gateway/README.md#offline-chat-options), the [Chat Completions endpoint](https://openrouter.ai/docs/api/api-reference/chat/create-a-chat-completion) and `max_tokens`. We used `data[].id` for each service model ID and kept the local identities explicit. For example, local `zai/glm-5.4` maps to `z-ai/glm-5.4`. Qwen4 and Qwen3 belong to separate families.
+
+| Check | Result |
+|---|---|
+| Production registration | Five L1 family files, one L2 managed service and five L3 Bearer bindings. No production Python, dependency or public contract changes. |
+| Gateway discovery | Five OpenRouter bindings and the original anonymous Qwen3 binding appeared offline without a key. |
+| Simulated calls | Each registered binding produced one POST to `https://openrouter.ai/api/v1/chat/completions` with its exact API ID, the same fixture credential, ordered messages and `stream=false`. All five returned the expected `ChatResponse` through MockTransport. |
+| Live Gateway calls | DeepSeek stopped at a local `CredentialError` before HTTP. The shared configuration blocked the other four checks. No retries, inference requests, provider responses or usage records. The specific local cause remains unconfirmed. |
+| Nebula | The local bridge's read-only models operation returned all six options with all seven fields matching Gateway. No desktop conversation was tested. |
+
+**Cost controls.** A temporary process restricted the experiment to one synthetic user message per model, in the order above, with at most one attempt each. Its HTTPX wrapper could add only `max_tokens=4096` to the five exact targets at the checked URL. We tested it with fake responses and removed it after the experiment. The limit does not apply to ordinary Gateway or Nebula calls.
+
+For budgeting we allowed 256 input tokens and the full 4096 output tokens at the highest observed public endpoint rates for each model. The [five-call estimate](../../logs/2027/logs-2027-01.md#2027-01-01) was about USD 0.162 against a local USD 0.25 stop threshold. Prices can change and the platform does not enforce this estimate. No billable POST occurred. Per-model [`usage.cost`](https://openrouter.ai/docs/cookbook/administration/usage-accounting), returned model, marker match, finish reason and truncation remain unknown.
+
+**Conclusion.** YAML alone was enough for registration, offline discovery and simulated calls. Live compatibility still needs a working private credential and a fresh, authorized trial. Check each returned model against the requested ID or its documented canonical version. Require non-empty final text and record exact marker agreement separately from transport success.
+
 ### Proposed development order
 
 1. **Local path complete on Windows.** Direct llama.cpp requests, offline binding lookup, the Chat Completions adapter and [L4 calls](../../../daedalus/gateway/README.md#gateway-chat-by-binding-id) worked with Qwen3-1.7B. One Gateway instance returned `42` and `北京` on independent calls, both with `stop`. The user reports successful Nebula Chat. macOS remains unverified.
-2. **Dynamic selection integrated.** The packaged registrations yielded one option for `qwen3-1.7b-llama-cpp`. All seven fields matched the [bridge contract](../../../daedalus/gateway/README.md#offline-chat-options). Nebula PR #4 reports real offline discovery and simulated sends. Live inference through the updated client remains unverified.
+2. **Dynamic selection integrated.** The initial registrations yielded one option for `qwen3-1.7b-llama-cpp`. All seven fields matched the [bridge contract](../../../daedalus/gateway/README.md#offline-chat-options). Nebula PR #4 reports real offline discovery and simulated sends. Live inference through the updated client remains unverified.
 3. **Bearer verified offline.** Temporary registrations and keys exercised both direct L3 calls and L4 through HTTPX MockTransport. Checks covered key rotation, service isolation, origin rejection, redirects and HTTP errors. No live cloud call was made.
-4. **Next, verify the first managed call.** Register DeepSeek V4.1 Flash 1214 on OpenRouter and verify a conversation through Nebula before removing Qwen3-1.7B and its binding. Preserve the local trial results.
-5. **Expand coverage.** Add the other four OpenRouter models. Test whether compatible models can be added mainly through registration by tracking any required adapter changes. Follow with Chat effort, the Codex integration and the three flagship direct APIs. Adjust the order as results come in.
+4. **Five OpenRouter models registered.** Resolve the shared local credential failure, then verify live Gateway calls starting with DeepSeek V4.1 Flash 1214. Complete a [fresh Nebula conversation](../../../daedalus/gateway/README.md#manual-nebula-check) with DeepSeek before retiring Qwen3-1.7B and its binding in a separate change. Preserve the local trial results.
+5. **Review the integration.** Revisit [client error reporting, field limits and history safety](#possible-nebula-interactions). Follow with Chat effort, the Codex integration and the three flagship direct APIs. Adjust the order as results come in.
 
 Defer the same-model, multiple-binding experiment and selector until a real choice of deployments needs testing. Revisit automatic llama.cpp startup when managing a local service becomes necessary.
 

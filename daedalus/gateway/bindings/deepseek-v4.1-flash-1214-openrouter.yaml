@@ -1,0 +1,7 @@
+id: deepseek-v4.1-flash-1214-openrouter
+model_id: deepseek/deepseek-v4.1-flash-1214
+service_id: openrouter
+endpoint: https://openrouter.ai/api/v1
+protocol: openai-chat-completions
+service_model_id: deepseek/deepseek-v4.1-flash-1214
+auth: bearer
