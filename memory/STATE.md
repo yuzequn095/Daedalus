@@ -5,7 +5,7 @@ Last updated: 2027-01-01
 ## Current Focus
 
 - Use [structured documents](./design/memory/memory-structured-documents.md) in daily work, with [people leading reviews](./decisions/entries/DEC-project-memory-review.yaml) of what to keep or revise.
-- For [Model & Agent Integration](./design/integration/integration-overview.md), resolve the local credential failure blocking live verification of the [first five OpenRouter models](./design/integration/integration-overview.md#first-five-openrouter-models). Keep [agent access independent](./decisions/entries/DEC-gateway-access.yaml).
+- For [Model & Agent Integration](./design/integration/integration-overview.md), verify live inference for the [first five OpenRouter models](./design/integration/integration-overview.md#first-five-openrouter-models). The shared credential now passes local checks. Keep [agent access independent](./decisions/entries/DEC-gateway-access.yaml).
 
 ## Progress
 
@@ -17,12 +17,16 @@ Gateway's L1 model, L2 service and [L3 binding](./decisions/entries/DEC-model-bi
 
 In the earlier [Windows L4 trial](../daedalus/gateway/README.md#gateway-chat-by-binding-id), one Gateway instance made two independent calls to Qwen3-1.7B through llama.cpp. Both answers matched. The user also reported a successful local conversation through Nebula's original fixed mapping. [Nebula PR #4](https://github.com/yuzequn095/Nebula/pull/4) has since merged. The client now queries Gateway dynamically, manages history and sends the chosen binding ID. The updated client has offline verification only.
 
-The Chat Completions adapter supports [anonymous and Bearer authentication](./design/integration/integration-overview.md#credentials-and-authentication). The five OpenRouter models needed only production YAML changes. Each registered binding passed a simulated Gateway call with one shared fixture key. The first live DeepSeek call raised `CredentialError` before sending. No inference POST reached OpenRouter and the other four calls were skipped. Live cloud inference and macOS remain unverified. [Chat and Agent effort sources](./design/integration/integration-overview.md#reasoning-effort) are chosen but unimplemented.
+The Chat Completions adapter supports [anonymous and Bearer authentication](./design/integration/integration-overview.md#credentials-and-authentication). The five OpenRouter models needed only production YAML changes. Each registered binding passed a simulated Gateway call with one shared fixture key.
+
+An empty credentials file caused the first DeepSeek `CredentialError`. After the configuration was saved, an [offline recheck](./logs/2027/logs-2027-01.md#openrouter-credential-recheck) confirmed that all five bindings share the same service and endpoint. Gateway validated the shared credential locally using the DeepSeek binding. No inference request reached OpenRouter. Provider authentication, live cloud inference and macOS remain unverified.
+
+[Chat and Agent effort sources](./design/integration/integration-overview.md#reasoning-effort) are chosen but unimplemented.
 
 ## Next Steps
 
 Watch for missed or redundant updates. Check whether agents find the right records, confirm they still apply and keep the [decision and knowledge indexes](./decisions/entries/DEC-project-memory-indexes.yaml) current.
 
-Check the [private OpenRouter setup](../daedalus/gateway/README.md#authentication) before a new authorized live trial. Keep Qwen3-1.7B and its binding until DeepSeek V4.1 Flash 1214 completes a real conversation in Nebula. Handle removal separately.
+Start the next authorized live Gateway trial with DeepSeek V4.1 Flash 1214. Keep Qwen3-1.7B and its binding until DeepSeek completes a [fresh conversation in Nebula](../daedalus/gateway/README.md#manual-nebula-check). Handle removal separately.
 
 At the [integration review](./design/integration/integration-overview.md#possible-nebula-interactions), address history safety when reassigning binding IDs, Nebula's 256-character field limit, the client's classification of `CredentialError` and HTTP 401/403, and context-limit errors that lose their distinguishing text after Bearer error redaction.
