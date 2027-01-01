@@ -36,7 +36,7 @@ These examples illustrate possible configurations. We have yet to test either pa
 
 **Gateway** provides an in-process Python entry point for direct model calls. The design keeps [direct model calls and agent sessions independent](../../decisions/entries/DEC-gateway-access.yaml). Agent access is still planned.
 
-Read upward to see what each layer makes available. Solid arrows show implemented paths. Dotted arrows show proposals. Earlier Windows trials verified Qwen3-1.7B through llama.cpp, the Chat Completions adapter and `Gateway.chat`. The user also reported a successful conversation through Nebula's earlier bridge. The [first five OpenRouter models](#first-five-openrouter-models) passed discovery and simulated sends. A local credential error blocked live inference before the first POST.
+Read upward to see what each layer makes available. Solid arrows show implemented paths. Dotted arrows show proposals. Earlier Windows trials verified Qwen3-1.7B through llama.cpp, the Chat Completions adapter and `Gateway.chat`. The user also reported a successful conversation through Nebula's earlier bridge. The [first five OpenRouter models](#first-five-openrouter-models) passed discovery and simulated sends. Their shared credential now passes local checks. Live OpenRouter inference remains unverified.
 
 ```mermaid
 flowchart BT
@@ -339,21 +339,22 @@ On 2027-01-01 the public [model catalog](https://openrouter.ai/api/v1/models) li
 | Production registration | Five L1 family files, one L2 managed service and five L3 Bearer bindings. No production Python, dependency or public contract changes. |
 | Gateway discovery | Five OpenRouter bindings and the original anonymous Qwen3 binding appeared offline without a key. |
 | Simulated calls | Each registered binding produced one POST to `https://openrouter.ai/api/v1/chat/completions` with its exact API ID, the same fixture credential, ordered messages and `stream=false`. All five returned the expected `ChatResponse` through MockTransport. |
-| Live Gateway calls | DeepSeek stopped at a local `CredentialError` before HTTP. The shared configuration blocked the other four checks. No retries, inference requests, provider responses or usage records. The specific local cause remains unconfirmed. |
-| Nebula | The local bridge's read-only models operation returned all six options with all seven fields matching Gateway. No desktop conversation was tested. |
+| Initial live Gateway trial | An empty credentials file triggered `CredentialError` on DeepSeek before HTTP. We skipped the other four calls because they share the same entry. No inference request reached OpenRouter. |
+| [Offline credential recheck](../../logs/2027/logs-2027-01.md#openrouter-credential-recheck) | All five bindings shared the same service, endpoint, protocol and Bearer mode. Using the DeepSeek binding, Gateway verified the saved service entry, trusted origin and token format. The check stopped before HTTP client creation. |
+| Nebula | The bridge returned all six options with all seven fields matching Gateway. An empty fixture reproduced the reported desktop error offline. A successful OpenRouter conversation in Nebula remains unverified. |
 
 **Cost controls.** A temporary process restricted the experiment to one synthetic user message per model, in the order above, with at most one attempt each. Its HTTPX wrapper could add only `max_tokens=4096` to the five exact targets at the checked URL. We tested it with fake responses and removed it after the experiment. The limit does not apply to ordinary Gateway or Nebula calls.
 
 For budgeting we allowed 256 input tokens and the full 4096 output tokens at the highest observed public endpoint rates for each model. The [five-call estimate](../../logs/2027/logs-2027-01.md#2027-01-01) was about USD 0.162 against a local USD 0.25 stop threshold. Prices can change and the platform does not enforce this estimate. No billable POST occurred. Per-model [`usage.cost`](https://openrouter.ai/docs/cookbook/administration/usage-accounting), returned model, marker match, finish reason and truncation remain unknown.
 
-**Conclusion.** YAML alone was enough for registration, offline discovery and simulated calls. Live compatibility still needs a working private credential and a fresh, authorized trial. Check each returned model against the requested ID or its documented canonical version. Require non-empty final text and record exact marker agreement separately from transport success.
+**Conclusion.** YAML alone was enough for registration, offline discovery and simulated calls. The local setup now passes validation. A fresh, authorized live trial is needed to establish whether OpenRouter accepts the key and serves each model. Check each returned model against the requested ID or its documented canonical version. Require non-empty final text and record exact marker agreement separately from transport success.
 
 ### Proposed development order
 
 1. **Local path complete on Windows.** Direct llama.cpp requests, offline binding lookup, the Chat Completions adapter and [L4 calls](../../../daedalus/gateway/README.md#gateway-chat-by-binding-id) worked with Qwen3-1.7B. One Gateway instance returned `42` and `北京` on independent calls, both with `stop`. The user reports successful Nebula Chat. macOS remains unverified.
 2. **Dynamic selection integrated.** The initial registrations yielded one option for `qwen3-1.7b-llama-cpp`. All seven fields matched the [bridge contract](../../../daedalus/gateway/README.md#offline-chat-options). Nebula PR #4 reports real offline discovery and simulated sends. Live inference through the updated client remains unverified.
 3. **Bearer verified offline.** Temporary registrations and keys exercised both direct L3 calls and L4 through HTTPX MockTransport. Checks covered key rotation, service isolation, origin rejection, redirects and HTTP errors. No live cloud call was made.
-4. **Five OpenRouter models registered.** Resolve the shared local credential failure, then verify live Gateway calls starting with DeepSeek V4.1 Flash 1214. Complete a [fresh Nebula conversation](../../../daedalus/gateway/README.md#manual-nebula-check) with DeepSeek before retiring Qwen3-1.7B and its binding in a separate change. Preserve the local trial results.
+4. **Five OpenRouter models registered.** Verify live Gateway calls starting with DeepSeek V4.1 Flash 1214. Complete a [fresh Nebula conversation](../../../daedalus/gateway/README.md#manual-nebula-check) with DeepSeek before retiring Qwen3-1.7B and its binding in a separate change. Preserve the local trial results.
 5. **Review the integration.** Revisit [client error reporting, field limits and history safety](#possible-nebula-interactions). Follow with Chat effort, the Codex integration and the three flagship direct APIs. Adjust the order as results come in.
 
 Defer the same-model, multiple-binding experiment and selector until a real choice of deployments needs testing. Revisit automatic llama.cpp startup when managing a local service becomes necessary.
