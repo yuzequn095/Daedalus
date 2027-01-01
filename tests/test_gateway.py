@@ -272,6 +272,31 @@ class BindingRegistryTests(RegistryTestCase):
         self.assertEqual(registry.get_binding("beta"), Binding(**self.sample))
         self.assertIsNone(registry.get_binding("custom"))
 
+    def test_missing_auth_defaults_to_none_and_explicit_modes_are_preserved(self):
+        self.write("legacy.yaml", yaml.safe_dump(self.sample))
+        self.write("anonymous.yaml", yaml.safe_dump(dict(self.sample, id="local", auth="none")))
+        self.write("remote.yaml", yaml.safe_dump(dict(self.sample, id="remote", auth="bearer")))
+        registry = load_binding_registry(self.root)
+        self.assertEqual(Binding(**self.sample).auth, "none")
+        self.assertEqual(registry.get_binding("beta").auth, "none")
+        self.assertEqual(registry.get_binding("local").auth, "none")
+        self.assertEqual(registry.get_binding("remote").auth, "bearer")
+
+    def test_invalid_auth_never_defaults_to_anonymous_access(self):
+        for auth in (None, False, 0, [], {}, "", " ", "NONE", "Bearer", "bearer ", "basic"):
+            with self.subTest(auth=auth):
+                self.write("bad.yaml", yaml.safe_dump(dict(self.sample, auth=auth)))
+                with self.assertRaisesRegex(ValueError, "bad.yaml.*auth"):
+                    load_binding_registry(self.root)
+
+    def test_bindings_cannot_supply_credential_settings(self):
+        for field in ("api_key", "credential_ref", "trusted_origin"):
+            with self.subTest(field=field):
+                self.write("bad.yaml", yaml.safe_dump(self.sample | {field: "private-marker"}))
+                with self.assertRaisesRegex(ValueError, "credential settings") as error:
+                    load_binding_registry(self.root)
+                self.assertNotIn("private-marker", str(error.exception))
+
     def test_lists_multiple_bindings_for_one_model_and_service_by_id(self):
         other = dict(self.sample, id="alpha", endpoint="http://other.invalid/v1")
         self.write("first.yaml", yaml.safe_dump(self.sample))
@@ -376,7 +401,7 @@ models:
   - {id: mini, name: Mini}
 """)
         self.write("services/two.yaml", "id: cloud\nname: Managed\ntype: managed\n")
-        self.write_binding("first.yaml", "zulu")
+        self.write_binding("first.yaml", "zulu", auth="bearer")
         self.write_binding("second.yaml", "alpha", model_id="mini", service_id="cloud")
         self.write_binding("third.yaml", "middle", service_model_id="another-alias")
 
@@ -546,8 +571,17 @@ class GatewayTests(RegistryTestCase):
         self.adapter.assert_called_once_with(self.binding, messages)
 
     def test_import_initialization_and_option_listing_stay_offline_in_a_fresh_process(self):
+        self.write("one.yaml", yaml.safe_dump(asdict(replace(self.binding, auth="bearer"))))
+        self.write("models/one.yaml", """\
+id: series
+name: Series
+models:
+  - {id: example/text, name: Text}
+""")
+        self.write("services/one.yaml", "id: example-service\nname: Hosted\ntype: managed\n")
         code = """\
 import sys
+from pathlib import Path
 from unittest.mock import patch
 
 def require_offline(event, args):
@@ -560,15 +594,26 @@ sys.addaudithook(require_offline)
 with patch("pathlib.Path.read_text", side_effect=AssertionError("Read during import")):
     import daedalus.gateway as gateway
 
-gateway.load_registry()
-gateway.load_service_registry()
-gateway.load_binding_registry()
+root = Path(sys.argv[1])
 gateway.Gateway().list_chat_options()
+bindings = gateway.load_binding_registry(root)
+assert bindings.get_binding("blue").auth == "bearer"
+with (
+    patch.object(Path, "home", side_effect=AssertionError("Looked for credentials")),
+    patch.object(gateway, "load_registry", return_value=gateway.load_registry(root / "models")),
+    patch.object(gateway, "load_service_registry",
+                 return_value=gateway.load_service_registry(root / "services")),
+    patch.object(gateway, "load_binding_registry", return_value=bindings),
+):
+    assert gateway.Gateway().list_chat_options() == (
+        gateway.ChatOption("blue", "series", "Series", "example/text", "Text",
+                           "example-service", "Hosted"),
+    )
 assert "daedalus.gateway.adapters.openai_chat_completions" not in sys.modules
 assert "httpx" not in sys.modules
 """
         subprocess.run(
-            [sys.executable, "-B", "-c", code],
+            [sys.executable, "-B", "-c", code, str(self.root)],
             cwd=Path(__file__).resolve().parents[1],
             check=True,
         )

@@ -36,7 +36,7 @@ These examples illustrate possible configurations. We have yet to test either pa
 
 **Gateway** provides an in-process Python entry point for direct model calls. The design keeps [direct model calls and agent sessions independent](../../decisions/entries/DEC-gateway-access.yaml). Agent access is still planned.
 
-Read upward to see what each layer makes available. Solid arrows show offline discovery and the local Chat path. On Windows we verified Qwen3-1.7B through llama.cpp, the Chat Completions adapter and `Gateway.chat`. The user also reports a successful conversation through Nebula's Python bridge on Windows. Dotted arrows show proposed extensions.
+Read upward to see what each layer makes available. Solid arrows show implemented paths. Dotted arrows show proposals. Earlier Windows trials verified Qwen3-1.7B through llama.cpp, the Chat Completions adapter and `Gateway.chat`. The user also reported a successful conversation through Nebula's earlier bridge. We have tested Bearer authentication only with a simulated transport.
 
 ```mermaid
 flowchart BT
@@ -49,7 +49,8 @@ flowchart BT
         Self["Self-hosted services (llama.cpp)"]
     end
     subgraph L3["L3 · Integration"]
-        Models["Model bindings"]
+        Models["Model bindings with auth mode"]
+        Keys["Private service key and trusted origin"]
         API["Model API adapters"]
         Agents["Agent adapters"]
     end
@@ -65,6 +66,7 @@ flowchart BT
     Managed -.-> Models
     Self --> Models
     Models --> API
+    Keys -->|Bearer only| API
     API --> Direct
     Models --> Options
     Options --> G
@@ -72,7 +74,7 @@ flowchart BT
     Agents -.-> Session
     Direct --> G
     Session -.-> G
-    G --> B["Python bridge"] --> N["Nebula (user report)"]
+    G --> B["Python bridge"] --> N["Nebula (dynamic selection)"]
     G --> E["Python experiments"]
 ```
 
@@ -125,7 +127,7 @@ L1 registers models and L2 registers services independently. Matching a model to
 
 ### L3 · Integration
 
-**How can Daedalus reach a specific deployment or agent?** L3 connects a service configuration to the protocol used by the caller (rows 06 and 09). The local path needs no credentials. We have chosen how to store and associate API keys for future authenticated calls (row 07).
+**How can Daedalus reach a specific deployment or agent?** L3 connects a service configuration to the protocol used by the caller (rows 06 and 09). The Chat Completions adapter handles both anonymous and Bearer calls (row 07). Only the anonymous local path has run against a live service.
 
 - Callers can independently load the L1 model registry, L2 service registry and L3 binding registry.
 - An L3 **Binding** describes one way to reach a model through a service. Callers can [list bindings and look one up by ID offline](../../../daedalus/gateway/README.md#bindings).
@@ -144,9 +146,9 @@ flowchart LR
 
 #### Local model binding
 
-Each Binding combines five parts into one configuration that a caller can select by ID.
+Each binding combines six choices into one configuration that a caller can select by ID.
 
-**Binding = Model + Service + Endpoint + Protocol + Service Model ID**
+**Binding = Model + Service + Endpoint + Protocol + Service Model ID + Authentication Mode**
 
 Store one YAML file per Binding directly in `daedalus/gateway/bindings/`. The [Qwen3-1.7B binding](../../../daedalus/gateway/bindings/qwen3-1.7b-llama-cpp.yaml) records the configuration used in the [verified PowerShell request to llama.cpp](../../../daedalus/gateway/README.md#local-inference-with-llamacpp).
 
@@ -161,11 +163,15 @@ service_model_id: qwen3-local
 
 The explicit `id` must be unique. We suggest `{model}-{service}[-{variant}]` for readability. The loader treats IDs as opaque strings and ignores filenames when identifying bindings. Two bindings can share `model_id` and `service_id` and use different endpoints or aliases.
 
-Here, `model_id` refers to the L1 model and `service_id` to the L2 service. The binding registry checks only the structure of each Binding. It stores these IDs and `protocol` as strings without checking either registry or adapter support. Looking up a Binding makes no network requests and says nothing about model readiness.
+Here, `model_id` refers to the L1 model and `service_id` to the L2 service. The binding registry checks only the structure of each binding, including the supported authentication modes. It stores the IDs and `protocol` as strings without checking either registry or adapter support. Looking up a binding needs no credentials or network access.
+
+**Where to declare authentication.** The [L3 binding](../../decisions/entries/DEC-binding-auth.yaml) accepts `auth: none` or `auth: bearer`. Omission in YAML or Python keeps existing bindings anonymous, including the example above. Invalid modes fail before dispatch. Missing credentials on a Bearer call mean configuration is incomplete and cannot authorize an anonymous fallback.
+
+Declaring authentication on the L2 service type would force all deployments to share the same policy. A loopback server can allow anonymous requests while a remote deployment of the same software requires a key. Keeping the choice on each binding can repeat an endpoint and mode across models. Revisit a shared Connection or [Service Instance](#service-registration) record if that duplication becomes hard to maintain.
 
 #### Credentials and authentication
 
-**Storage.** We chose [a dedicated user directory](../../decisions/entries/DEC-credential-storage.yaml) for API keys. Credential loading and authentication remain unimplemented.
+**Storage.** Gateway reads API keys from [a dedicated user directory](../../decisions/entries/DEC-credential-storage.yaml).
 
 | Storage option | Benefit | Cost |
 |---|---|---|
@@ -174,21 +180,31 @@ Here, `model_id` refers to the L1 model and `service_id` to the L2 service. The 
 | **B · Dedicated user directory** | One predictable location with separate permissions for secrets and future settings | The user must protect a plaintext file. |
 | System credential manager | Can use OS protection for secrets | Requires platform-specific integration. Revisit if plaintext storage is unacceptable. |
 
-The only file planned now is `~/.daedalus/credentials.yaml` (`%USERPROFILE%\.daedalus\credentials.yaml` on Windows). We can reuse PyYAML and avoid relying on shell variables reaching the desktop app. Introduce `config.yaml` only when there are general settings to store. Restrict local access to the owning user. Keep the file out of version control and synced folders. Never expose keys to clients or logs.
+The only file is `~/.daedalus/credentials.yaml` (`%USERPROFILE%\.daedalus\credentials.yaml` on Windows). Gateway uses PyYAML to read UTF-8, rejects duplicate keys and merges, and never writes this file. Introduce `config.yaml` only when there are general settings to store. Restrict plaintext access to the owning user. Keep the file out of version control and synced folders. Keep keys out of clients and logs.
+
+OpenRouter is an example for [offline tests and setup](../../../daedalus/gateway/README.md#authentication). Its service, models and bindings remain unregistered.
 
 ```yaml
-openrouter: {api_key: "<placeholder>"}
+openrouter:
+  api_key: "<YOUR_OPENROUTER_API_KEY>"
+  trusted_origin: "https://openrouter.ai"
 ```
 
-**Association.** We chose [option A, lookup by service ID](../../decisions/entries/DEC-service-credentials.yaml). Daedalus will match the binding's exact `service_id` to an entry like the placeholder above. All models on one service can share a single API key. Public bindings contain no secrets. Option B would add an explicit `credential_ref` to maintain on each binding. Revisit it when one service needs multiple accounts.
+**Association.** With [option A, lookup by service ID](../../decisions/entries/DEC-service-credentials.yaml), Gateway matches the binding's exact `service_id` to one private entry. Models on that service share a key. Public bindings contain no secrets. Option B would add a `credential_ref` to maintain per binding. Revisit it when one service needs multiple accounts.
 
-Send only the selected credential and only to a trusted destination for that service. Before implementing authentication, decide how to restrict destinations, where to resolve credentials (inside Gateway or in a separate module) and how to report authentication failures safely. We plan to use the AWS SDK credential chain for Bedrock and Codex's own login for agent sessions.
+**Ownership and timing.** The [adapter resolves credentials at send time](../../decisions/entries/DEC-credential-resolution.yaml). It constructs the final HTTPX URL and passes its serialized value and the service ID to [`credentials.py`](../../../daedalus/gateway/credentials.py). Reading the file on every Bearer call costs a local read but allows immediate key rotation. Resolving in L4 would leave direct L3 callers responsible for secrets. An internal Gateway module keeps file parsing and trust checks reusable across adapters. Consider extracting it if another subsystem needs the same policy.
+
+**Destination.** We chose [B, a private trusted origin per service](../../decisions/entries/DEC-credential-origin.yaml). Trusting an endpoint from the public binding itself would let a registration edit redirect a key. A provider allowlist in code (A) would require code changes for new services. Revisit central policy if operators need to control multiple approved origins for a service.
+
+The module compares the [scheme, host and effective port](https://www.rfc-editor.org/rfc/rfc6454#section-4). Only HTTPS qualifies. Hostname case and an explicit port 443 make no difference. The private origin permits only an optional root slash. The request may include an API path. Ambiguous authorities, user information, queries and fragments fail the check. Only a match releases the selected key. The adapter sends it in one [Bearer header](https://www.rfc-editor.org/rfc/rfc6750#section-2.1) to that same URL, with TLS verification and no redirects.
+
+**Failures.** Invalid credentials or an untrusted destination raise `CredentialError` before any request. Errors omit private YAML and sensitive URL details. Remote 401 and 403 errors retain their HTTP status while dropping the request headers and response body. The adapter rejects replies that echo the key. It does not retry or switch authentication modes. Bedrock's AWS SDK credential chain and Codex's own login remain separate plans.
 
 #### Chat Completions adapter
 
 For direct L3 access, the caller looks up a Binding and passes it to [`chat_completions(binding, messages)`](../../../daedalus/gateway/adapters/openai_chat_completions.py). The function checks `binding.protocol` for `openai-chat-completions` before making a request. It needs no model or service registry. Other services that implement the same protocol could reuse this adapter. So far we have verified only local llama.cpp with Qwen3-1.7B on Windows.
 
-The adapter uses HTTPX to send one POST to the binding's endpoint with `/chat/completions` appended. The example keeps the `/v1` prefix and uses the alias `qwen3-local` from `service_model_id` as the request's `model`. The caller supplies all `messages` in order. The adapter sets `stream` to `false` and retains no conversation history.
+The adapter uses HTTPX to send one POST to the binding's endpoint with `/chat/completions` appended. The anonymous example skips the credentials module, keeps the `/v1` prefix and uses the alias `qwen3-local` from `service_model_id` as the request's `model`. The caller supplies all `messages` in order. The adapter sets `stream` to `false` and retains no conversation history.
 
 The immutable `ChatResponse` contains the final text from `choices[0].message.content` and the same choice's `finish_reason`. A `length` result preserves the text generated before truncation. The adapter raises an error if the first choice lacks final text.
 
@@ -227,17 +243,22 @@ An unknown ID or an unsupported protocol raises `ValueError` before dispatch. Th
 
 #### Possible Nebula interactions
 
-**Current Chat.** Nebula manages history. Its Python bridge maps a hard-coded `modelId` to the local binding ID and calls `Gateway.chat` with the ordered messages. The user's Windows report covers this path only.
+**Current Chat.** [Nebula PR #4](https://github.com/yuzequn095/Nebula/pull/4) replaced the fixed `modelId` mapping with dynamic selection. Nebula manages history and displays the names returned by Gateway. Its bridge validates the selected binding ID against the same instance it uses to send the ordered messages. The earlier Windows conversation reported by the user used the fixed mapping.
 
 **Offline discovery in Gateway.** [`Gateway.list_chat_options()`](../../../daedalus/gateway/README.md#offline-chat-options) returns a tuple of [read-only options](../../decisions/entries/DEC-gateway-chat-options.yaml) in binding ID order. Each option contains a binding ID and the IDs and names of its family, model and service. Daedalus remains the single source of registrations. A client can present choices without knowing endpoints, protocols or service-specific aliases.
 
 Each query resolves the instance's binding snapshot against fresh L1 and L2 registrations by exact ID. It skips bindings with missing references or unsupported protocols, keeping one option per eligible binding even if several share a model. No matches yield `()`. Registry errors still propagate. The query neither reads credentials nor contacts services, so it cannot establish reachability, authorization or balance.
 
-**Client plan.** Nebula's bridge will call the query. Nebula will display the names and return the chosen `binding_id` unchanged. The bridge will call `gateway.chat(binding_id=selected_binding_id, messages=messages)` and preserve `content` and `finish_reason`. The client supplies neither a request template nor an endpoint. Dynamic selection still needs integration testing.
+**Client boundary.** The bridge calls `gateway.chat(binding_id=selected_binding_id, messages=messages)` and preserves `content` and `finish_reason`. Nebula supplies no endpoint, request template or credential. The seven option fields stay the same for anonymous and Bearer bindings. L4 leaves credential lookup to the adapter.
+
+**Open integration risks**
+
+- Reassigning a stable binding ID to another target could send existing conversation history there after a reload. Origin checks protect the key, but they cannot confirm where the user intended to send history. Avoid reusing IDs for different targets while we consider how to require reselection.
+- Nebula limits each option field to 256 characters. Gateway requires non-blank strings without a maximum. A registration can therefore pass Gateway checks and fail in Nebula. Agree on a shared limit or client behavior separately.
 
 | Mode | Selection in Nebula | How the request runs |
 |---|---|---|
-| Chat | Model family → model → optional effort | The selected option identifies a binding. Gateway dispatches by protocol. |
+| Chat | Model family → model | The selected option identifies a binding. Gateway dispatches by protocol. |
 | Agent (planned) | Agent → model if selectable → optional effort | An agent session controls the provider and available models. Skip model selection for a fixed model. |
 
 #### Reasoning effort
@@ -252,20 +273,25 @@ We chose different sources for the two modes. Effort fields, controls and defaul
 
 ### Execution paths and control
 
-Here the arrows follow a request. Solid arrows show the verified Python calls and the user-reported Nebula path. Dotted arrows show planned dynamic selection in Nebula and possible extensions. A custom agent could reuse the same bindings as Chat. An external agent such as Codex could manage its own provider without registering the underlying model in Gateway.
+Here the arrows follow a request. Solid arrows show implemented paths, with a mock transport for Bearer verification. Dotted arrows show future integrations. A custom agent could reuse the same bindings as Chat. An external agent such as Codex could manage its own provider without registering the underlying model in Gateway.
 
 ```mermaid
 flowchart TD
     E["Python caller"] --> G["Gateway"]
     N["Nebula (history)"] --> B["Python bridge"]
-    B -->|Fixed modelId mapping| G
-    B -. Dynamic selection .-> G
+    B -->|List options or send by binding ID| G
     G -->|List Chat options| O["Registered IDs and names (offline)"]
-    G -->|Chat by binding ID| M["Binding lookup and model adapter"]
+    G -->|Chat by binding ID| L["Binding lookup and protocol dispatch"]
+    L --> M["Adapter builds final URL"]
+    D["Direct L3 caller with binding"] --> M
+    M -->|none| Local["Local llama.cpp server"]
+    M -->|bearer| C["Credentials check service ID and final HTTPS origin"]
+    C -->|Rejected| F["CredentialError before sending"]
+    C -->|Selected key| T["Adapter sets one Bearer header"]
+    T --> Test["MockTransport (offline tests)"]
+    T -.-> Cloud["Cloud service"]
     G -. Custom agent .-> H["Custom harness"]
     H -.-> M
-    M -.-> Cloud["Cloud service"]
-    M --> Local["Local llama.cpp server"]
     G -. External agent .-> A["ACP client"]
     A -.-> X["codex-acp"]
     X -.-> S["Codex App Server"]
@@ -303,9 +329,10 @@ We selected these eight direct models. The service paths are plans and have yet 
 ### Proposed development order
 
 1. **Local path complete on Windows.** Direct llama.cpp requests, offline binding lookup, the Chat Completions adapter and [L4 calls](../../../daedalus/gateway/README.md#gateway-chat-by-binding-id) worked with Qwen3-1.7B. One Gateway instance returned `42` and `北京` on independent calls, both with `stop`. The user reports successful Nebula Chat. macOS remains unverified.
-2. **Gateway discovery verified offline.** The packaged registrations yielded one option for `qwen3-1.7b-llama-cpp`. All seven fields matched the [bridge contract](../../../daedalus/gateway/README.md#offline-chat-options). Next, replace the fixed mapping in Nebula and verify dynamic selection with this binding.
-3. **Authenticate the first managed call.** Resolve the open [credential questions](#credentials-and-authentication) and implement authentication. Verify DeepSeek V4.1 Flash 1214 on OpenRouter through Nebula before removing Qwen3-1.7B and its binding. Preserve the local trial results.
-4. **Expand coverage.** Add the other four OpenRouter models. Test whether compatible models can be added mainly through registration by tracking any required adapter changes. Follow with Chat effort, the Codex integration and the three flagship direct APIs. Adjust the order as results come in.
+2. **Dynamic selection integrated.** The packaged registrations yielded one option for `qwen3-1.7b-llama-cpp`. All seven fields matched the [bridge contract](../../../daedalus/gateway/README.md#offline-chat-options). Nebula PR #4 reports real offline discovery and simulated sends. Live inference through the updated client remains unverified.
+3. **Bearer verified offline.** Temporary registrations and keys exercised both direct L3 calls and L4 through HTTPX MockTransport. Checks covered key rotation, service isolation, origin rejection, redirects and HTTP errors. No live cloud call was made.
+4. **Next, verify the first managed call.** Register DeepSeek V4.1 Flash 1214 on OpenRouter and verify a conversation through Nebula before removing Qwen3-1.7B and its binding. Preserve the local trial results.
+5. **Expand coverage.** Add the other four OpenRouter models. Test whether compatible models can be added mainly through registration by tracking any required adapter changes. Follow with Chat effort, the Codex integration and the three flagship direct APIs. Adjust the order as results come in.
 
 Defer the same-model, multiple-binding experiment and selector until a real choice of deployments needs testing. Revisit automatic llama.cpp startup when managing a local service becomes necessary.
 

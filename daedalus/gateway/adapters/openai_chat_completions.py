@@ -5,7 +5,7 @@ from ipaddress import ip_address
 
 import httpx
 
-from daedalus.gateway import Binding
+from daedalus.gateway import Binding, credentials
 
 
 @dataclass(frozen=True)
@@ -23,6 +23,22 @@ def _is_loopback(host: str) -> bool:
         return False
 
 
+def _request_url(binding: Binding) -> httpx.URL:
+    if binding.auth == "bearer":
+        # HTTPX can normalize away an empty userinfo or a malformed port.
+        credentials._https_origin(binding.endpoint)
+    try:
+        url = httpx.URL(binding.endpoint.rstrip("/") + "/chat/completions")
+        # HTTPX otherwise derives Basic authentication even for anonymous calls.
+        if not url.host or url.userinfo:
+            raise ValueError
+    except (httpx.InvalidURL, ValueError):
+        if binding.auth == "bearer":
+            raise credentials.CredentialError("Invalid Bearer request URL") from None
+        raise ValueError("Invalid Chat Completions endpoint") from None
+    return url
+
+
 def chat_completions(
     binding: Binding,
     messages: list[dict[str, str]],
@@ -30,26 +46,48 @@ def chat_completions(
     """Send one request and return the first choice's final text."""
     if binding.protocol != "openai-chat-completions":
         raise ValueError("Expected binding.protocol to be 'openai-chat-completions'")
+    if binding.auth not in ("none", "bearer"):
+        raise ValueError("Expected binding.auth to be 'none' or 'bearer'")
     for index, message in enumerate(messages):
         if not isinstance(message, dict) or not all(
             isinstance(message.get(field), str) for field in ("role", "content")
         ):
             raise ValueError(f"messages[{index}] must contain a string role and content")
 
-    url = httpx.URL(binding.endpoint.rstrip("/") + "/chat/completions")
+    url = _request_url(binding)
+    key = None
+    if binding.auth == "bearer":
+        key = credentials.get_api_key(binding.service_id, request_url=str(url))
+    headers = {"Authorization": f"Bearer {key}"} if key is not None else {}
+
     payload = {"model": binding.service_model_id, "messages": messages, "stream": False}
     with httpx.Client(
         timeout=httpx.Timeout(5.0, read=180.0),
         trust_env=not _is_loopback(url.host),
+        follow_redirects=False,
     ) as client:
-        response = client.post(url, json=payload)
+        try:
+            response = client.post(url, json=payload, headers=headers)
+        except httpx.RequestError as error:
+            if key is None:
+                raise
+            raise type(error)(
+                "Authenticated Chat Completions request failed", request=httpx.Request("POST", url)
+            ) from None
+        if key is not None and not response.is_success:
+            # Keep HTTPStatusError and the status without exposing the original
+            # Authorization header, response body or redirect location.
+            response = httpx.Response(response.status_code, request=httpx.Request("POST", url))
         response.raise_for_status()
 
     try:
         data = response.json()
     except ValueError:
         raise ValueError("Invalid JSON in Chat Completions response") from None
-    return _parse_response(data)
+    reply = _parse_response(data)
+    if key is not None and (key in reply.content or key in (reply.finish_reason or "")):
+        raise ValueError("Chat Completions response echoed a credential")
+    return reply
 
 
 def _parse_response(data: object) -> ChatResponse:

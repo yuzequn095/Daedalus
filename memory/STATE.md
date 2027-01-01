@@ -1,11 +1,11 @@
 # Project State
 
-Last updated: 2026-12-31
+Last updated: 2027-01-01
 
 ## Current Focus
 
 - Use [structured documents](./design/memory/memory-structured-documents.md) in daily work, with [people leading reviews](./decisions/entries/DEC-project-memory-review.yaml) of what to keep or revise.
-- For [Model & Agent Integration](./design/integration/integration-overview.md), replace Nebula's fixed mapping with Chat options from Gateway while keeping [agent access independent](./decisions/entries/DEC-gateway-access.yaml).
+- For [Model & Agent Integration](./design/integration/integration-overview.md), prepare the first managed Chat call through OpenRouter while keeping [agent access independent](./decisions/entries/DEC-gateway-access.yaml).
 
 ## Progress
 
@@ -15,12 +15,12 @@ Gateway's L1 model, L2 service and [L3 binding](./decisions/entries/DEC-model-bi
 
 [`Gateway.list_chat_options()`](../daedalus/gateway/README.md#offline-chat-options) now resolves that snapshot against L1 and L2 offline. The current registrations returned one [read-only option](./decisions/entries/DEC-gateway-chat-options.yaml) for `qwen3-1.7b-llama-cpp`. All seven fields matched the bridge contract.
 
-In the [Windows L4 trial](../daedalus/gateway/README.md#gateway-chat-by-binding-id), one Gateway instance made two independent calls to Qwen3-1.7B through llama.cpp. Both answers matched. The user also reports a successful local conversation on Windows through Nebula's Python bridge. Nebula manages history and uses a fixed `modelId` to binding ID mapping. macOS and cloud calls remain unverified.
+In the earlier [Windows L4 trial](../daedalus/gateway/README.md#gateway-chat-by-binding-id), one Gateway instance made two independent calls to Qwen3-1.7B through llama.cpp. Both answers matched. The user also reported a successful local conversation through Nebula's original fixed mapping. [Nebula PR #4](https://github.com/yuzequn095/Nebula/pull/4) has since merged. The client now queries Gateway dynamically, manages history and sends the chosen binding ID. The updated client has offline verification only.
 
-We chose [local API key storage and service ID lookup](./design/integration/integration-overview.md#credentials-and-authentication) and [effort sources for Chat and Agent](./design/integration/integration-overview.md#reasoning-effort). Implementation is pending.
+The Chat Completions adapter now supports [anonymous and Bearer authentication](./design/integration/integration-overview.md#credentials-and-authentication). Bearer calls resolve a service key against its private trusted HTTPS origin. Direct L3 and L4 paths passed offline tests using temporary keys and a mock transport. Live cloud calls and macOS remain unverified. [Chat and Agent effort sources](./design/integration/integration-overview.md#reasoning-effort) are chosen but unimplemented.
 
 ## Next Steps
 
 Watch for missed or redundant updates. Check whether agents find the right records, confirm they still apply and keep the [decision and knowledge indexes](./decisions/entries/DEC-project-memory-indexes.yaml) current.
 
-Connect Nebula's Python bridge to the query and verify dynamic selection by binding ID. Then [design and implement authentication](./design/integration/integration-overview.md#credentials-and-authentication). Keep Qwen3-1.7B and its binding until [DeepSeek on OpenRouter works through Nebula](./design/integration/integration-overview.md#proposed-development-order).
+Register and verify [DeepSeek V4.1 Flash 1214 on OpenRouter through Nebula](./design/integration/integration-overview.md#proposed-development-order). Keep Qwen3-1.7B and its binding until that succeeds. Track two [integration risks](./design/integration/integration-overview.md#possible-nebula-interactions). Reassigning a binding ID could send history to a different target, and Nebula's 256-character option field limit has no Gateway equivalent.

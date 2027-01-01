@@ -37,7 +37,7 @@ ChatOption(
 )
 ```
 
-The tuple contains one entry per binding in ascending `binding_id` order, even when bindings share a model. The query skips unsupported protocols and missing model, family or service references. Only `openai-chat-completions` is supported today. Valid registries with no matches yield `()`. Invalid YAML, duplicate IDs and missing registry directories still raise `ValueError`. A listed option gives no guarantee of connectivity, authorization or account balance.
+The tuple contains one entry per binding in ascending `binding_id` order, even when bindings share a model. The query skips unsupported protocols and missing model, family or service references. Only `openai-chat-completions` is supported today. Valid registries with no matches yield `()`. Invalid YAML, duplicate IDs and missing registry directories still raise `ValueError`. Bearer bindings appear even without credentials. The seven fields omit authentication settings and give no guarantee of connectivity, authorization or account balance.
 
 Display the names and keep the user's selected `binding_id` exactly as returned. Treat all IDs as opaque. The option omits the endpoint, protocol, service model ID, secrets and local paths. When the user sends a message, pass the selected ID and the full conversation in order to the same Gateway instance. This step requires a running service.
 
@@ -94,9 +94,36 @@ print(registry.list_bindings())
 print(registry.get_binding("qwen3-1.7b-llama-cpp"))
 ```
 
-`get_binding()` returns `None` for an unknown ID. All six fields in the [llama.cpp example](./bindings/qwen3-1.7b-llama-cpp.yaml) must be non-blank strings. The loader rejects duplicate YAML keys and duplicate binding IDs. It does not read the model or service registry, check protocol support or contact the endpoint.
+`get_binding()` returns `None` for an unknown ID. All six fields in the [llama.cpp example](./bindings/qwen3-1.7b-llama-cpp.yaml) must be non-blank strings. The optional `auth` field accepts exactly `none` or `bearer`. Omitting it in YAML or Python defaults to `none`. Null, blank or unknown modes are errors. The loader rejects duplicate YAML keys, duplicate binding IDs and credential settings such as `api_key`, `credential_ref` and `trusted_origin`. It does not read credentials or the other registries, check protocol support or contact the endpoint.
 
 The local binding stores the llama.cpp alias `qwen3-local` in `service_model_id`. Pass the binding ID `qwen3-1.7b-llama-cpp` to Gateway. The adapter uses the alias in the request to llama.cpp.
+
+## Authentication
+
+Both `Gateway.chat` and [direct L3 calls](#python-chat-completions-adapter) use the same adapter. The binding selects the mode.
+
+| Binding | Behavior on send |
+|---|---|
+| `auth: none` or omitted | Skip credential lookup and send no Authorization header. The registered Qwen3-1.7B binding uses this mode over loopback HTTP. |
+| `auth: bearer` | Read the selected service's API key, verify the final HTTPS destination and set the Bearer header on that request only. A failed local check stops the call. |
+
+**Private file.** Only Bearer calls read `~/.daedalus/credentials.yaml` (`%USERPROFILE%\.daedalus\credentials.yaml` on Windows). This UTF-8 YAML file holds plaintext keys. Limit file and directory access to the current user. Keep them outside version control and sync folders. Never paste keys into bindings, URLs, chat messages, logs or bug reports. Gateway never creates or edits the file.
+
+**Example only.** A future binding with `service_id: openrouter` and `auth: bearer` would use this private entry. The placeholder is intentionally invalid. OpenRouter has no registration here. We tested Bearer calls with temporary files and HTTPX MockTransport only.
+
+```yaml
+openrouter:
+  api_key: "<YOUR_OPENROUTER_API_KEY>"
+  trusted_origin: "https://openrouter.ai"
+```
+
+Choose the trusted origin independently from the public binding. Use an HTTPS hostname or IP address and an optional port, with at most a trailing slash. Use ASCII domain names and brackets around IPv6 addresses. The request may add an API path. The scheme, hostname and effective port must match. Hostname case and an explicit default port of 443 make no difference. Bearer URLs cannot include credentials, queries or fragments. TLS verification stays enabled and the adapter follows no redirects.
+
+**Troubleshooting**
+
+- For a local `CredentialError`, check file permissions, UTF-8, unique YAML keys and the exact `service_id`. Avoid YAML merges. Provide a single [Bearer token](https://www.rfc-editor.org/rfc/rfc6750#section-2.1) without a prefix or whitespace. For an origin mismatch, verify the provider's destination independently before changing either file.
+- For HTTP 401 or 403, check the provider's key and account permissions. These are remote responses. Bearer errors preserve the HTTP status without passing the original headers or response body to the caller. The adapter rejects replies that echo the key and never retries or falls back to anonymous access.
+- Each Bearer call rereads the file, so a rotated key takes effect on the next call. Models sharing a service use the same entry. There is no environment variable or default account fallback.
 
 ## Reloading
 
