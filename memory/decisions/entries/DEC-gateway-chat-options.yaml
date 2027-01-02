@@ -3,10 +3,13 @@ title: List direct Chat options offline from Gateway registrations
 decision: >-
   Expose a read-only option per supported direct Chat binding with complete
   references. Return its binding ID and the IDs and names of its family,
-  model and service. Keep connection details and credentials out of the
-  option. Resolve references at query time and propagate registry errors.
+  model and service, followed by the binding's ordered tuple of native
+  efforts. An empty tuple means no effort selection. Keep connection details
+  and credentials out of the option. Resolve references at query time and
+  propagate registry errors.
 rationale: >-
   Clients can present a selection without duplicating registrations or
-  knowing how to construct requests. Offline discovery preserves independent
+  knowing how to construct requests. Appending a defaulted field preserves
+  existing positional constructors. Offline discovery preserves independent
   registry loading but cannot establish service or account readiness.
 status: active

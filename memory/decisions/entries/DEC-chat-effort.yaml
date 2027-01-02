@@ -2,9 +2,14 @@ id: DEC-chat-effort
 title: Declare Chat effort options on the selected binding
 decision: >-
   Use the L3 binding as the source of supported reasoning effort options
-  for direct Chat calls.
+  for direct Chat calls. Preserve the declared order and exact native values.
+  Accept an optional override for one request. Omission uses the service
+  default. Only a binding that declares "none" can request reasoning off.
+  Reject unsupported values before credential lookup or HTTP.
 rationale: >-
   Different services or protocols can expose different options for the same
-  L1 model. A binding can describe these differences offline. Revisit runtime
+  L1 model. A binding can describe these differences offline. Native values
+  avoid guessing equivalences across services. Omitting the override keeps
+  existing callers compatible as service defaults change. Revisit runtime
   discovery if declarations frequently fall out of date.
 status: active

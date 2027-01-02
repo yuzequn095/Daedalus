@@ -20,20 +20,20 @@ from daedalus.gateway import ChatOption, Gateway
 gateway = Gateway()
 options: tuple[ChatOption, ...] = gateway.list_chat_options()
 for option in options:
-    print(option.binding_id, option.family_name, option.model_name, option.service_name)
+    print(option.binding_id, option.supported_efforts)
 ```
 
 The current registrations yield six options. The first five OpenRouter models share one managed service.
 
-| Model | Binding ID | OpenRouter API model ID |
-|---|---|---|
-| DeepSeek V4.1 Flash 1214 | `deepseek-v4.1-flash-1214-openrouter` | `deepseek/deepseek-v4.1-flash-1214` |
-| MiniMax M4 | `minimax-m4-openrouter` | `minimax/minimax-m4` |
-| Kimi K3.1 Pro | `kimi-k3.1-pro-openrouter` | `moonshotai/kimi-k3.1-pro` |
-| GLM-5.4 | `glm-5.4-openrouter` | `z-ai/glm-5.4` |
-| Qwen4-35B-A3B | `qwen4-35b-a3b-openrouter` | `qwen/qwen4-35b-a3b` |
+| Model | Binding ID | OpenRouter API model ID | Native efforts in display order |
+|---|---|---|---|
+| DeepSeek V4.1 Flash 1214 | `deepseek-v4.1-flash-1214-openrouter` | `deepseek/deepseek-v4.1-flash-1214` | `none`, `low`, `high`, `max` |
+| MiniMax M4 | `minimax-m4-openrouter` | `minimax/minimax-m4` | `low`, `medium`, `high`, `xhigh`, `max` |
+| Kimi K3.1 Pro | `kimi-k3.1-pro-openrouter` | `moonshotai/kimi-k3.1-pro` | `none`, `low`, `high`, `max` |
+| GLM-5.4 | `glm-5.4-openrouter` | `z-ai/glm-5.4` | `low`, `high`, `max` |
+| Qwen4-35B-A3B | `qwen4-35b-a3b-openrouter` | `qwen/qwen4-35b-a3b` | `none`, `low`, `high`, `xhigh` |
 
-The remaining option is the local llama.cpp registration. It illustrates the seven non-blank string fields on every frozen `ChatOption`.
+Each frozen `ChatOption` keeps its seven non-blank string fields and appends `supported_efforts: tuple[str, ...] = ()`. Existing seven-argument constructors still work. The remaining option, local llama.cpp, offers no effort selection.
 
 ```python
 ChatOption(
@@ -44,12 +44,33 @@ ChatOption(
     model_name="Qwen3-1.7B",
     service_id="llama-cpp",
     service_name="llama.cpp",
+    supported_efforts=(),
 )
 ```
 
-The tuple contains one entry per binding in ascending `binding_id` order, even when bindings share a model. The query skips unsupported protocols and missing model, family or service references. Only `openai-chat-completions` is supported today. Valid registries with no matches yield `()`. Invalid YAML, duplicate IDs and missing registry directories still raise `ValueError`. Bearer bindings appear even without credentials. The seven fields omit authentication settings and give no guarantee of connectivity, authorization or account balance.
+The result contains one entry per binding in ascending `binding_id` order, even when bindings share a model and declare different efforts. The query skips unsupported protocols and missing model, family or service references. Only `openai-chat-completions` is supported today. Valid registries with no matches yield `()`. Invalid YAML, duplicate IDs and missing registry directories still raise `ValueError`. Bearer bindings appear even without credentials. Discovery gives no guarantee of connectivity, authorization or account balance.
 
-Display the names and keep the user's selected `binding_id` exactly as returned. Treat all IDs as opaque. The option omits the endpoint, protocol, service model ID, secrets and local paths. On send, call `gateway.chat(binding_id=selected_binding_id, messages=messages)` on the same instance with the conversation in order. Gateway never chooses a default or substitutes another binding. See [one potentially billable request](#one-openrouter-request) for a separate example.
+For the Nebula bridge, map `list(getattr(option, "supported_efforts", ()))` to `supportedEfforts`. Preserve the declared order. This yields an empty array for an older Gateway. A bridge that reads only the original seven fields can still list options but cannot advertise efforts.
+
+Display the names and keep the user's selected `binding_id` exactly as returned. Treat all IDs as opaque. The option omits the endpoint, protocol, service model ID, secrets and local paths. Send the conversation in order on the same Gateway instance with the selected binding ID and [optional effort](#chat-effort). Gateway never chooses a default binding or substitutes another one. See [one potentially billable request](#one-openrouter-request) for a separate example.
+
+## Chat effort
+
+Both `gateway.chat(binding_id, messages, *, effort=None)` and `chat_completions(binding, messages, *, effort=None)` accept a keyword-only override for one request. Existing two-argument calls and the `ChatResponse(content, finish_reason)` result are unchanged.
+
+| Client choice | Bridge request | Python call | OpenRouter payload |
+|---|---|---|---|
+| Choosing, unconfirmed | No send | No call | No request |
+| Default | Omit `effort` | `gateway.chat(binding_id, messages)` | Omit `reasoning` |
+| None (disable reasoning) | `"effort": "none"` | `gateway.chat(binding_id, messages, effort="none")` | `"reasoning": {"effort": "none"}` |
+| High | `"effort": "high"` | `gateway.chat(binding_id, messages, effort="high")` | `"reasoning": {"effort": "high"}` |
+| No declared choices | Omit `effort` | `gateway.chat(binding_id, messages)` | Omit `reasoning` |
+
+Python `None` also leaves the service in control. The string `"none"` explicitly disables reasoning and must appear in the selected binding's tuple. For example, DeepSeek allows it and MiniMax requires reasoning. Default is a client label. Never send `"default"`.
+
+The adapter accepts an exact declared string or Python `None`. An unsupported value raises `ValueError("Unsupported effort for this binding")` before credential lookup or HTTP client creation. The adapter never substitutes a nearby level. Only an explicit valid value adds the nested `reasoning.effort` field. A later call without the keyword uses the service default again.
+
+**Nebula contract.** When choices exist, the client must wait for explicit confirmation of Default or a native value before sending. Changing the selection sends nothing. After a deliberate model switch in the same chat, pass the full ordered history on the next send. Keep effort out of the messages. Client controls and end-to-end verification are separate work.
 
 ## Models
 
@@ -100,6 +121,18 @@ print(registry.get_binding("qwen3-1.7b-llama-cpp"))
 `get_binding()` returns `None` for an unknown ID. All six fields in the [llama.cpp example](./bindings/qwen3-1.7b-llama-cpp.yaml) must be non-blank strings. The optional `auth` field accepts exactly `none` or `bearer`. Omitting it in YAML or Python defaults to `none`. Null, blank or unknown modes are errors. The loader rejects duplicate YAML keys, duplicate binding IDs and credential settings such as `api_key`, `credential_ref` and `trusted_origin`. It does not read credentials or the other registries, check protocol support or contact the endpoint.
 
 The local binding stores the llama.cpp alias `qwen3-local` in `service_model_id`. Pass the binding ID `qwen3-1.7b-llama-cpp` to Gateway. The adapter uses the alias in the request to llama.cpp.
+
+### Declaring effort options
+
+Add an ordered YAML list to the binding, for example the [DeepSeek declaration](./bindings/deepseek-v4.1-flash-1214-openrouter.yaml).
+
+```yaml
+supported_efforts: ["none", "low", "high", "max"]
+```
+
+Omitting the field or supplying `[]` gives an empty tuple. The loader preserves order and spelling. It rejects null, non-lists, non-string entries, empty values, leading or trailing whitespace, exact duplicates and the reserved word `default` in any case.
+
+When maintaining OpenRouter registrations, match `service_model_id` to the exact `data[].id` in the [public catalog](https://openrouter.ai/api/v1/models). Check [`reasoning.supported_efforts` and `reasoning.mandatory`](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens) together. Record confirmed levels from low to high. Include `"none"` only when the service allows disabling reasoning. A generic reasoning capability does not establish which values work. Gateway uses the local snapshot without a catalog lookup.
 
 ## Authentication
 

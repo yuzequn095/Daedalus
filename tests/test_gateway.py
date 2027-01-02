@@ -289,6 +289,34 @@ class BindingRegistryTests(RegistryTestCase):
                 with self.assertRaisesRegex(ValueError, "bad.yaml.*auth"):
                     load_binding_registry(self.root)
 
+    def test_efforts_default_to_an_empty_tuple_and_round_trip_in_order(self):
+        legacy = Binding(*self.sample.values(), "bearer")
+        self.assertEqual(legacy.supported_efforts, ())
+        self.write("legacy.yaml", yaml.safe_dump(self.sample))
+        self.write("empty.yaml", yaml.safe_dump(asdict(replace(legacy, id="empty"))))
+        custom = replace(legacy, id="custom", supported_efforts=("Next", "low", "next"))
+        self.write("custom.yaml", yaml.safe_dump(asdict(custom)))
+
+        registry = load_binding_registry(self.root)
+        self.assertEqual(registry.get_binding("beta").supported_efforts, ())
+        self.assertEqual(registry.get_binding("empty"), replace(legacy, id="empty"))
+        loaded = registry.get_binding("custom")
+        self.assertEqual(loaded, custom)
+        with self.assertRaises(TypeError):
+            loaded.supported_efforts[0] = "changed"
+
+    def test_invalid_effort_declarations_report_the_binding(self):
+        for efforts in (
+            None, "high", {"high": True}, False, 0, [None], [False], [0], [[]], [{}],
+            [""], [" "], [" low"], ["high\t"], ["low", "high", "low"],
+            ["default"], ["low", "DeFaUlT"],
+        ):
+            with self.subTest(efforts=efforts):
+                record = dict(self.sample, supported_efforts=efforts)
+                self.write("bad.yaml", yaml.safe_dump(record))
+                with self.assertRaisesRegex(ValueError, "bad.yaml.*beta.*supported_efforts"):
+                    load_binding_registry(self.root)
+
     def test_bindings_cannot_supply_credential_settings(self):
         for field in ("api_key", "credential_ref", "trusted_origin"):
             with self.subTest(field=field):
@@ -401,9 +429,11 @@ models:
   - {id: mini, name: Mini}
 """)
         self.write("services/two.yaml", "id: cloud\nname: Managed\ntype: managed\n")
-        self.write_binding("first.yaml", "zulu", auth="bearer")
+        self.write_binding("first.yaml", "zulu", auth="bearer", supported_efforts=["low", "Max"])
         self.write_binding("second.yaml", "alpha", model_id="mini", service_id="cloud")
-        self.write_binding("third.yaml", "middle", service_model_id="another-alias")
+        self.write_binding(
+            "third.yaml", "middle", service_model_id="another-alias", supported_efforts=["high"]
+        )
 
         options = Gateway().list_chat_options()
         expected = {
@@ -414,19 +444,26 @@ models:
             "model_name": "Small",
             "service_id": "host",
             "service_name": "Local",
+            "supported_efforts": ("low", "Max"),
         }
         local = ChatOption(**expected)
         self.assertEqual(
             options,
             (
                 ChatOption("alpha", "other", "Other", "mini", "Mini", "cloud", "Managed"),
-                replace(local, binding_id="middle"),
+                replace(local, binding_id="middle", supported_efforts=("high",)),
                 local,
             ),
         )
         self.assertEqual(asdict(options[-1]), expected)
+        self.assertEqual(tuple(asdict(options[-1])), tuple(expected))
+        self.assertEqual(options[0].supported_efforts, ())
         with self.assertRaises(FrozenInstanceError):
             options[0].binding_id = "changed"
+        with self.assertRaises(FrozenInstanceError):
+            options[-1].supported_efforts = ()
+        with self.assertRaises(TypeError):
+            options[-1].supported_efforts[0] = "changed"
 
     def test_skips_unresolved_references_and_unsupported_protocols(self):
         self.write_registrations()
@@ -459,14 +496,16 @@ models:
 
     def test_query_refreshes_display_names_but_reuses_binding_snapshot(self):
         self.write_registrations()
-        self.write_binding("one.yaml", "original")
+        self.write_binding("one.yaml", "original", supported_efforts=["low"])
         gateway = Gateway()
         (before,) = gateway.list_chat_options()
-        self.write_binding("one.yaml", "edited")
+        self.write_binding("one.yaml", "edited", supported_efforts=["none", "high"])
         self.write_registrations(model="Renamed", service="Updated")
         refreshed = replace(before, model_name="Renamed", service_name="Updated")
         self.assertEqual(gateway.list_chat_options(), (refreshed,))
-        self.assertEqual(Gateway().list_chat_options(), (replace(refreshed, binding_id="edited"),))
+        self.assertEqual(refreshed.supported_efforts, ("low",))
+        edited = replace(refreshed, binding_id="edited", supported_efforts=("none", "high"))
+        self.assertEqual(Gateway().list_chat_options(), (edited,))
 
 
 class GatewayTests(RegistryTestCase):
@@ -523,16 +562,22 @@ class GatewayTests(RegistryTestCase):
 
     def test_only_a_new_instance_reads_binding_edits(self):
         before = Gateway()
-        updated = replace(self.binding, service_model_id="updated")
+        updated = replace(self.binding, service_model_id="updated", supported_efforts=("high",))
         self.write("one.yaml", yaml.safe_dump(asdict(updated)))
         after = Gateway()
         self.assertEqual(self.load.call_count, 2)
 
         messages = [{"role": "user", "content": "Hello"}]
-        after.chat("blue", messages)
+        after.chat("blue", messages, effort="high")
+        after.chat("blue", messages, effort=None)
         before.chat("blue", messages)
         self.assertEqual(
-            self.adapter.call_args_list, [call(updated, messages), call(self.binding, messages)]
+            self.adapter.call_args_list,
+            [
+                call(updated, messages, effort="high"),
+                call(updated, messages),
+                call(self.binding, messages),
+            ],
         )
         self.assertEqual(self.load.call_count, 2)
 
@@ -571,7 +616,8 @@ class GatewayTests(RegistryTestCase):
         self.adapter.assert_called_once_with(self.binding, messages)
 
     def test_import_initialization_and_option_listing_stay_offline_in_a_fresh_process(self):
-        self.write("one.yaml", yaml.safe_dump(asdict(replace(self.binding, auth="bearer"))))
+        binding = replace(self.binding, auth="bearer", supported_efforts=("none", "High"))
+        self.write("one.yaml", yaml.safe_dump(asdict(binding)))
         self.write("models/one.yaml", """\
 id: series
 name: Series
@@ -607,7 +653,7 @@ with (
 ):
     assert gateway.Gateway().list_chat_options() == (
         gateway.ChatOption("blue", "series", "Series", "example/text", "Text",
-                           "example-service", "Hosted"),
+                           "example-service", "Hosted", ("none", "High")),
     )
 assert "daedalus.gateway.adapters.openai_chat_completions" not in sys.modules
 assert "httpx" not in sys.modules

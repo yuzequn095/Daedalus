@@ -22,27 +22,28 @@ from daedalus.gateway import (
 from daedalus.gateway.adapters.openai_chat_completions import ChatResponse, chat_completions
 
 
-# Expected local family, local model and remote model identities are independent.
+# Each binding has its own family, local model, remote ID and ordered native efforts.
 OPENROUTER_MODELS = {
     "deepseek-v4.1-flash-1214-openrouter": (
         "deepseek/deepseek-v4", "DeepSeek V4",
         "deepseek/deepseek-v4.1-flash-1214", "DeepSeek V4.1 Flash 1214",
-        "deepseek/deepseek-v4.1-flash-1214",
+        "deepseek/deepseek-v4.1-flash-1214", ("none", "low", "high", "max"),
     ),
     "minimax-m4-openrouter": (
         "minimax/minimax-m", "MiniMax M", "minimax/minimax-m4", "MiniMax M4",
-        "minimax/minimax-m4",
+        "minimax/minimax-m4", ("low", "medium", "high", "xhigh", "max"),
     ),
     "kimi-k3.1-pro-openrouter": (
         "moonshotai/kimi-k3", "Kimi K3", "moonshotai/kimi-k3.1-pro", "Kimi K3.1 Pro",
-        "moonshotai/kimi-k3.1-pro",
+        "moonshotai/kimi-k3.1-pro", ("none", "low", "high", "max"),
     ),
     "glm-5.4-openrouter": (
         "zai/glm-5", "GLM-5", "zai/glm-5.4", "GLM-5.4", "z-ai/glm-5.4",
+        ("low", "high", "max"),
     ),
     "qwen4-35b-a3b-openrouter": (
         "qwen/qwen4", "Qwen4", "qwen/qwen4-35b-a3b", "Qwen4-35B-A3B",
-        "qwen/qwen4-35b-a3b",
+        "qwen/qwen4-35b-a3b", ("none", "low", "high", "xhigh"),
     ),
 }
 
@@ -95,16 +96,17 @@ class ChatCompletionsTests(unittest.TestCase):
         self.send.assert_not_called()
         self.assertLessEqual(set(OPENROUTER_MODELS) | {"qwen3-1.7b-llama-cpp"}, options.keys())
         self.assertEqual(options["qwen3-1.7b-llama-cpp"].service_id, "llama-cpp")
+        self.assertEqual(options["qwen3-1.7b-llama-cpp"].supported_efforts, ())
         self.assertEqual(load_service_registry().get_service("openrouter").type, "managed")
         bindings = load_binding_registry()
         for binding_id, expected in OPENROUTER_MODELS.items():
             with self.subTest(binding_id=binding_id):
-                family_id, family_name, model_id, model_name, remote_id = expected
+                family_id, family_name, model_id, model_name, remote_id, efforts = expected
                 self.assertEqual(
                     options[binding_id],
                     ChatOption(
                         binding_id, family_id, family_name, model_id, model_name,
-                        "openrouter", "OpenRouter",
+                        "openrouter", "OpenRouter", efforts,
                     ),
                 )
                 binding = bindings.get_binding(binding_id)
@@ -112,28 +114,152 @@ class ChatCompletionsTests(unittest.TestCase):
                 self.assertEqual(binding.protocol, "openai-chat-completions")
                 self.assertEqual(binding.auth, "bearer")
                 self.assertEqual(binding.service_model_id, remote_id)
+                self.assertEqual(binding.supported_efforts, efforts)
 
-    def test_registered_openrouter_bindings_share_one_key_and_send_exact_model_ids(self):
+    def test_registered_openrouter_requests_with_every_native_effort_and_default(self):
         self.write_credentials({"openrouter": self.entry})
         gateway = Gateway()
-        messages = [{"role": "user", "content": "Example prompt"}]
-        for binding_id, (*_, remote_id) in OPENROUTER_MODELS.items():
-            with self.subTest(binding_id=binding_id):
-                self.send.reset_mock()
-                choice = {"message": {"content": "ok"}, "finish_reason": "stop"}
-                self.send.return_value = httpx.Response(200, json={"choices": [choice]})
-                reply = gateway.chat(binding_id=binding_id, messages=deepcopy(messages))
+        url = "https://openrouter.ai/api/v1/chat/completions"
+        choice = {"message": {"content": "ok"}, "finish_reason": "stop"}
+        self.send.side_effect = lambda _: httpx.Response(200, json={"choices": [choice]})
+        messages = [
+            {"role": "user", "content": "first"},
+            {"role": "assistant", "content": "reply"},
+            {"role": "user", "content": "  next question  "},
+        ]
+        original = deepcopy(messages)
+        for binding_id, (*_, remote_id, efforts) in OPENROUTER_MODELS.items():
+            for effort in (*efforts, None):
+                with self.subTest(binding_id=binding_id, effort=effort):
+                    self.send.reset_mock()
+                    kwargs = {} if effort is None else {"effort": effort}
+                    reply = gateway.chat(binding_id, messages, **kwargs)
 
-                self.assertEqual(reply, ChatResponse("ok", "stop"))
-                self.send.assert_called_once()
-                request = self.send.call_args.args[0]
-                self.assertEqual(request.method, "POST")
-                self.assertEqual(str(request.url), "https://openrouter.ai/api/v1/chat/completions")
-                self.assertEqual(request.headers.get_list("Authorization"), [f"Bearer {self.key}"])
-                self.assertEqual(
-                    json.loads(request.content),
-                    {"model": remote_id, "messages": messages, "stream": False},
-                )
+                    self.assertEqual(reply, ChatResponse("ok", "stop"))
+                    self.assertEqual(messages, original)
+                    self.send.assert_called_once()
+                    request = self.send.call_args.args[0]
+                    self.assertEqual(request.method, "POST")
+                    self.assertEqual(str(request.url), url)
+                    self.assertEqual(
+                        request.headers.get_list("Authorization"), [f"Bearer {self.key}"]
+                    )
+                    expected = {"model": remote_id, "messages": original, "stream": False}
+                    if effort is not None:
+                        expected["reasoning"] = {"effort": effort}
+                    payload = json.loads(request.content)
+                    self.assertEqual(payload, expected)
+                    self.assertIs(payload["stream"], False)
+
+    def test_registered_llama_cpp_keeps_its_anonymous_request(self):
+        choice = {"message": {"content": "ok"}}
+        self.send.return_value = httpx.Response(200, json={"choices": [choice]})
+        Gateway().chat("qwen3-1.7b-llama-cpp", self.messages)
+        self.send.assert_called_once()
+        self.home.assert_not_called()
+        request = self.send.call_args.args[0]
+        self.assertFalse(self.client.trust_env)
+        self.assertNotIn("Authorization", request.headers)
+        self.assertEqual(str(request.url), "http://127.0.0.1:9931/v1/chat/completions")
+        self.assertEqual(
+            json.loads(request.content),
+            {"model": "qwen3-local", "messages": self.messages, "stream": False},
+        )
+
+    def test_effort_does_not_carry_over_to_the_next_request(self):
+        self.write_credentials({"openrouter": self.entry})
+        gateway = Gateway()
+        binding_id = "deepseek-v4.1-flash-1214-openrouter"
+        choice = {"message": {"content": "ok"}}
+        self.send.side_effect = lambda _: httpx.Response(200, json={"choices": [choice]})
+
+        gateway.chat(binding_id, self.messages, effort="high")
+        gateway.chat(binding_id, self.messages)
+        gateway.chat(binding_id, self.messages, effort="none")
+        gateway.chat(binding_id, self.messages, effort=None)
+
+        base = {
+            "model": "deepseek/deepseek-v4.1-flash-1214",
+            "messages": self.messages,
+            "stream": False,
+        }
+        self.assertEqual(
+            [json.loads(call.args[0].content) for call in self.send.call_args_list],
+            [
+                base | {"reasoning": {"effort": "high"}},
+                base,
+                base | {"reasoning": {"effort": "none"}},
+                base,
+            ],
+        )
+
+    def test_direct_adapter_preserves_a_custom_binding_effort(self):
+        binding = replace(self.binding, supported_efforts=("Native-V2",))
+        choice = {"message": {"content": "answer", "reasoning": "ignored"}}
+        self.send.return_value = httpx.Response(200, json={"choices": [choice]})
+        reply = chat_completions(binding, self.messages, effort="Native-V2")
+        self.assertEqual(reply, ChatResponse("answer", None))
+        self.send.assert_called_once()
+        self.assertEqual(
+            json.loads(self.send.call_args.args[0].content),
+            {
+                "model": binding.service_model_id,
+                "messages": self.messages,
+                "stream": False,
+                "reasoning": {"effort": "Native-V2"},
+            },
+        )
+
+    def test_invalid_efforts_fail_before_credentials_or_http_in_both_entry_points(self):
+        gateway = Gateway()
+        registry = load_binding_registry()
+        cases = {
+            "deepseek-v4.1-flash-1214-openrouter": (
+                "medium", "HIGH", " high", "high ", "", False, 0, [], {}, "default", self.key,
+            ),
+            "minimax-m4-openrouter": ("none",),
+            "glm-5.4-openrouter": ("none",),
+            "qwen3-1.7b-llama-cpp": ("none", "high"),
+        }
+        error = "^Unsupported effort for this binding$"
+        with (
+            patch.object(credentials, "get_api_key") as resolve,
+            patch.object(httpx, "Client") as client,
+        ):
+            for binding_id, efforts in cases.items():
+                binding = registry.get_binding(binding_id)
+                for invoke, target in ((gateway.chat, binding_id), (chat_completions, binding)):
+                    with self.assertRaises(TypeError):
+                        invoke(target, self.messages, "high")
+                    for effort in efforts:
+                        with (
+                            self.subTest(binding=binding_id, entry=invoke.__name__, effort=effort),
+                            self.assertRaisesRegex(ValueError, error),
+                        ):
+                            invoke(target, self.messages, effort=effort)
+            resolve.assert_not_called()
+            client.assert_not_called()
+        self.home.assert_not_called()
+        self.send.assert_not_called()
+
+    def test_direct_binding_cannot_bypass_effort_validation(self):
+        with (
+            patch.object(credentials, "get_api_key") as resolve,
+            patch.object(httpx, "Client") as client,
+        ):
+            with self.assertRaisesRegex(ValueError, "Unsupported effort"):
+                chat_completions(self.bearer, self.messages, effort="high")
+            for declared in (
+                None, "high", ["high"], ("high", "high"), ("high", "Default"),
+                ("high", 0), ("high", ""), ("high", " low"),
+            ):
+                with self.subTest(declared=declared):
+                    binding = replace(self.bearer, supported_efforts=declared)
+                    with self.assertRaisesRegex(ValueError, "supported_efforts"):
+                        chat_completions(binding, self.messages, effort="high")
+            resolve.assert_not_called()
+            client.assert_not_called()
+        self.send.assert_not_called()
 
     def test_gateway_sends_one_authenticated_request_to_the_checked_url(self):
         self.write_credentials(

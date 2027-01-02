@@ -146,9 +146,9 @@ flowchart LR
 
 #### Local model binding
 
-Each binding combines six choices into one configuration that a caller can select by ID.
+Each binding combines six connection and model settings with an optional list of [native efforts](#reasoning-effort). The caller selects the configuration by ID.
 
-**Binding = Model + Service + Endpoint + Protocol + Service Model ID + Authentication Mode**
+**Binding = Model + Service + Endpoint + Protocol + Service Model ID + Authentication Mode + Supported Efforts**
 
 Store one YAML file per Binding directly in `daedalus/gateway/bindings/`. The [Qwen3-1.7B binding](../../../daedalus/gateway/bindings/qwen3-1.7b-llama-cpp.yaml) records the configuration used in the [verified PowerShell request to llama.cpp](../../../daedalus/gateway/README.md#local-inference-with-llamacpp).
 
@@ -204,7 +204,7 @@ The module compares the [scheme, host and effective port](https://www.rfc-editor
 
 For direct L3 access, the caller looks up a binding and passes it to [`chat_completions(binding, messages)`](../../../daedalus/gateway/adapters/openai_chat_completions.py). The function checks `binding.protocol` for `openai-chat-completions` before making a request. It needs no model or service registry. The OpenRouter and llama.cpp bindings share this adapter. Only local llama.cpp with Qwen3-1.7B on Windows has completed a live call so far.
 
-The adapter uses HTTPX to send one POST to the binding's endpoint with `/chat/completions` appended. The anonymous example skips the credentials module, keeps the `/v1` prefix and uses the alias `qwen3-local` from `service_model_id` as the request's `model`. The caller supplies all `messages` in order. The adapter sets `stream` to `false` and retains no conversation history.
+The adapter uses HTTPX to send one POST to the binding's endpoint with `/chat/completions` appended. The anonymous example skips the credentials module, keeps the `/v1` prefix and uses the alias `qwen3-local` from `service_model_id` as the request's `model`. The caller supplies all `messages` in order. The adapter sets `stream` to `false` and retains no conversation history. Only bindings with [declared efforts](#reasoning-effort) opt into the `reasoning.effort` extension. Revisit protocol mapping when a deployment needs a different wire format.
 
 The immutable `ChatResponse` contains the final text from `choices[0].message.content` and the same choice's `finish_reason`. A `length` result preserves the text generated before truncation. The adapter raises an error if the first choice lacks final text.
 
@@ -212,7 +212,7 @@ The [Python experiment](../../../daedalus/gateway/README.md#python-chat-completi
 
 ### L4 · Access
 
-**What does the caller control?** The caller selects a binding and supplies the complete message list for each call. [`Gateway.chat(binding_id, messages)`](../../../daedalus/gateway/README.md#gateway-chat-by-binding-id) looks up that exact ID and calls the L3 adapter for the binding's protocol once. It keeps no conversation history. The choice of configuration and the lifetime of the registry are independent decisions.
+**What does the caller control?** The caller selects a binding and supplies the complete message list for each call. [`Gateway.chat(binding_id, messages, *, effort=None)`](../../../daedalus/gateway/README.md#chat-effort) looks up that exact ID and calls the L3 adapter for the binding's protocol once. It retains neither history nor an effort selection. The choice of configuration and the lifetime of the registry are independent decisions.
 
 #### How callers select a configuration
 
@@ -245,11 +245,11 @@ An unknown ID or an unsupported protocol raises `ValueError` before dispatch. Th
 
 **Current Chat.** [Nebula PR #4](https://github.com/yuzequn095/Nebula/pull/4) replaced the fixed `modelId` mapping with dynamic selection. Nebula manages history and displays the names returned by Gateway. Its bridge validates the selected binding ID against the same instance it uses to send the ordered messages. The earlier Windows conversation reported by the user used the fixed mapping.
 
-**Offline discovery in Gateway.** [`Gateway.list_chat_options()`](../../../daedalus/gateway/README.md#offline-chat-options) returns a tuple of [read-only options](../../decisions/entries/DEC-gateway-chat-options.yaml) in binding ID order. Each option contains a binding ID and the IDs and names of its family, model and service. Daedalus remains the single source of registrations. A client can present choices without knowing endpoints, protocols or service-specific aliases.
+**Offline discovery in Gateway.** [`Gateway.list_chat_options()`](../../../daedalus/gateway/README.md#offline-chat-options) returns a tuple of [read-only options](../../decisions/entries/DEC-gateway-chat-options.yaml) in binding ID order. Each option contains a binding ID, the IDs and names of its family, model and service, and the ordered `supported_efforts` tuple from the binding snapshot. Daedalus remains the single source of registrations. A client can present choices without knowing endpoints, protocols or service-specific aliases.
 
 Each query resolves the instance's binding snapshot against fresh L1 and L2 registrations by exact ID. It skips bindings with missing references or unsupported protocols, keeping one option per eligible binding even if several share a model. No matches yield `()`. Registry errors still propagate. The query neither reads credentials nor contacts services, so it cannot establish reachability, authorization or balance.
 
-**Client boundary.** The bridge calls `gateway.chat(binding_id=selected_binding_id, messages=messages)` and preserves `content` and `finish_reason`. Nebula supplies no endpoint, request template or credential. The seven option fields stay the same for anonymous and Bearer bindings. L4 leaves credential lookup to the adapter.
+**Client boundary.** The existing bridge calls `gateway.chat(binding_id=selected_binding_id, messages=messages)` and preserves `content` and `finish_reason`. Nebula supplies no endpoint, request template or credential. Anonymous and Bearer bindings expose the same option fields. The bridge contract adds `supportedEfforts` as a string array in declaration order. A missing attribute on older Gateways means an empty array. L4 leaves credential lookup to the adapter.
 
 **Open integration risks**
 
@@ -260,18 +260,32 @@ Each query resolves the instance's binding snapshot against fresh L1 and L2 regi
 
 | Mode | Selection in Nebula | How the request runs |
 |---|---|---|
-| Chat | Model family → model | The selected option identifies a binding. Gateway dispatches by protocol. |
+| Chat | Model family → model → confirm effort if offered | The selected option identifies a binding. Gateway dispatches by protocol. Effort controls are separate client work. |
 | Agent (planned) | Agent → model if selectable → optional effort | An agent session controls the provider and available models. Skip model selection for a fixed model. |
 
 #### Reasoning effort
 
-We chose different sources for the two modes. Effort fields, controls and default behavior remain open.
+Chat can discover native choices offline. Agent options depend on the active session and remain planned.
 
 | Source | Trade-off | Decision |
 |---|---|---|
 | A · Fixed L1 model property | Easy to share, but different ways to access the same model may expose different options. | Revisit only if support proves independent of access. |
-| B · L3 Binding declaration | Available offline and specific to a service and protocol. Revisit runtime discovery if declarations frequently go stale. | [Chat](../../decisions/entries/DEC-chat-effort.yaml) will use the selected binding. |
+| B · L3 Binding declaration | Available offline and specific to a service and protocol. Revisit runtime discovery if declarations frequently go stale. | [Chat](../../decisions/entries/DEC-chat-effort.yaml) uses the selected binding. |
 | C · Runtime discovery | Reflects the active session but requires a live exchange and updates. | [Agent](../../decisions/entries/DEC-agent-effort.yaml) will read [session options](https://agentclientprotocol.com/protocol/session-config-options) and refresh them when the model changes. |
+
+**Maintenance.** On 2027-01-01 we matched the five exact service model IDs against the [OpenRouter catalog](https://openrouter.ai/api/v1/models). The [reasoning metadata](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens) confirmed 20 choices across the five bindings. MiniMax and GLM require reasoning. DeepSeek, Kimi and Qwen4 allow `none`. We reversed each catalog list once for [low-to-high display](../../../daedalus/gateway/README.md#offline-chat-options). The loader preserves the order and spelling in YAML. Checking the catalog during maintenance keeps discovery and calls independent of catalog availability, at the cost of possible drift.
+
+**One request.** Both [entry points](../../../daedalus/gateway/README.md#chat-effort) accept a keyword-only `effort`. Omission or Python `None` leaves out the entire `reasoning` object, so service defaults can change without a registration edit. The native string `"none"` requests reasoning off. The adapter validates an exact match against the selected binding before credential lookup or HTTP. An unsupported value raises `ValueError`. A valid override adds only `reasoning.effort` and never changes the messages or final response type.
+
+**Nebula handoff.** For a binding with choices, the client must wait for explicit confirmation of a native value or the UI-only Default. A binding without choices keeps the original send flow. Selection alone sends nothing. When the user deliberately switches models within one chat, the next request carries the full ordered conversation. Effort stays outside history. Gateway callers can always omit the keyword. Client implementation and verification are separate.
+
+| Alternative deferred | Reason |
+|---|---|
+| Automatically inherit the previous effort | A value may be unavailable or have a different meaning on the new binding. |
+| Automatically reset to the service default | This would silently choose a reasoning policy for the user. |
+| Use one shared effort scale | MiniMax offers `medium` and `xhigh`. DeepSeek offers neither. There is no verified nearest equivalent. |
+
+**Offline verification.** HTTPX MockTransport received 20 explicit combinations and five service-default requests. A single Gateway handled High, Default, explicit `"none"` and Python `None` in sequence. Invalid selections stopped before credential lookup and HTTP client creation in both L3 and L4. The local bridge listed the original seven fields. [These checks](../../logs/2027/logs-2027-01.md#native-chat-effort) leave client selection and live service behavior unverified.
 
 ### Execution paths and control
 
@@ -282,9 +296,9 @@ flowchart TD
     E["Python caller"] --> G["Gateway"]
     N["Nebula (history)"] --> B["Python bridge"]
     B -->|List options or send by binding ID| G
-    G -->|List Chat options| O["Registered IDs and names (offline)"]
+    G -->|List Chat options| O["Registered IDs, names and native efforts (offline)"]
     G -->|Chat by binding ID| L["Binding lookup and protocol dispatch"]
-    L --> M["Adapter builds final URL"]
+    L --> M["Adapter validates effort and builds final URL"]
     D["Direct L3 caller with binding"] --> M
     M -->|none| Local["Local llama.cpp server"]
     M -->|bearer| C["Credentials check service ID and final HTTPS origin"]
@@ -355,7 +369,8 @@ For budgeting we allowed 256 input tokens and the full 4096 output tokens at the
 2. **Dynamic selection integrated.** The initial registrations yielded one option for `qwen3-1.7b-llama-cpp`. All seven fields matched the [bridge contract](../../../daedalus/gateway/README.md#offline-chat-options). Nebula PR #4 reports real offline discovery and simulated sends. Live inference through the updated client remains unverified.
 3. **Bearer verified offline.** Temporary registrations and keys exercised both direct L3 calls and L4 through HTTPX MockTransport. Checks covered key rotation, service isolation, origin rejection, redirects and HTTP errors. No live cloud call was made.
 4. **Five OpenRouter models registered.** Verify live Gateway calls starting with DeepSeek V4.1 Flash 1214. Complete a [fresh Nebula conversation](../../../daedalus/gateway/README.md#manual-nebula-check) with DeepSeek before retiring Qwen3-1.7B and its binding in a separate change. Preserve the local trial results.
-5. **Review the integration.** Revisit [client error reporting, field limits and history safety](#possible-nebula-interactions). Follow with Chat effort, the Codex integration and the three flagship direct APIs. Adjust the order as results come in.
+5. **Verify Chat effort in Nebula.** Check discovery, explicit confirmation and per-request forwarding when the client controls are available.
+6. **Review the integration.** Revisit [client error reporting, field limits and history safety](#possible-nebula-interactions). Follow with the Codex integration and the three flagship direct APIs. Adjust the order as results come in.
 
 Defer the same-model, multiple-binding experiment and selector until a real choice of deployments needs testing. Revisit automatic llama.cpp startup when managing a local service becomes necessary.
 
