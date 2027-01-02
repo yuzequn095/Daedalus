@@ -22,27 +22,28 @@ from daedalus.gateway import (
 from daedalus.gateway.adapters.openai_chat_completions import ChatResponse, chat_completions
 
 
-# Expected local family, local model and remote model identities are independent.
+# Each binding has its own family, local model, remote ID and ordered native efforts.
 OPENROUTER_MODELS = {
     "deepseek-v4.1-flash-1214-openrouter": (
         "deepseek/deepseek-v4", "DeepSeek V4",
         "deepseek/deepseek-v4.1-flash-1214", "DeepSeek V4.1 Flash 1214",
-        "deepseek/deepseek-v4.1-flash-1214",
+        "deepseek/deepseek-v4.1-flash-1214", ("none", "low", "high", "max"),
     ),
     "minimax-m4-openrouter": (
         "minimax/minimax-m", "MiniMax M", "minimax/minimax-m4", "MiniMax M4",
-        "minimax/minimax-m4",
+        "minimax/minimax-m4", ("low", "medium", "high", "xhigh", "max"),
     ),
     "kimi-k3.1-pro-openrouter": (
         "moonshotai/kimi-k3", "Kimi K3", "moonshotai/kimi-k3.1-pro", "Kimi K3.1 Pro",
-        "moonshotai/kimi-k3.1-pro",
+        "moonshotai/kimi-k3.1-pro", ("none", "low", "high", "max"),
     ),
     "glm-5.4-openrouter": (
         "zai/glm-5", "GLM-5", "zai/glm-5.4", "GLM-5.4", "z-ai/glm-5.4",
+        ("low", "high", "max"),
     ),
     "qwen4-35b-a3b-openrouter": (
         "qwen/qwen4", "Qwen4", "qwen/qwen4-35b-a3b", "Qwen4-35B-A3B",
-        "qwen/qwen4-35b-a3b",
+        "qwen/qwen4-35b-a3b", ("none", "low", "high", "xhigh"),
     ),
 }
 
@@ -95,16 +96,17 @@ class ChatCompletionsTests(unittest.TestCase):
         self.send.assert_not_called()
         self.assertLessEqual(set(OPENROUTER_MODELS) | {"qwen3-1.7b-llama-cpp"}, options.keys())
         self.assertEqual(options["qwen3-1.7b-llama-cpp"].service_id, "llama-cpp")
+        self.assertEqual(options["qwen3-1.7b-llama-cpp"].supported_efforts, ())
         self.assertEqual(load_service_registry().get_service("openrouter").type, "managed")
         bindings = load_binding_registry()
         for binding_id, expected in OPENROUTER_MODELS.items():
             with self.subTest(binding_id=binding_id):
-                family_id, family_name, model_id, model_name, remote_id = expected
+                family_id, family_name, model_id, model_name, remote_id, efforts = expected
                 self.assertEqual(
                     options[binding_id],
                     ChatOption(
                         binding_id, family_id, family_name, model_id, model_name,
-                        "openrouter", "OpenRouter",
+                        "openrouter", "OpenRouter", efforts,
                     ),
                 )
                 binding = bindings.get_binding(binding_id)
@@ -112,12 +114,13 @@ class ChatCompletionsTests(unittest.TestCase):
                 self.assertEqual(binding.protocol, "openai-chat-completions")
                 self.assertEqual(binding.auth, "bearer")
                 self.assertEqual(binding.service_model_id, remote_id)
+                self.assertEqual(binding.supported_efforts, efforts)
 
     def test_registered_openrouter_bindings_share_one_key_and_send_exact_model_ids(self):
         self.write_credentials({"openrouter": self.entry})
         gateway = Gateway()
         messages = [{"role": "user", "content": "Example prompt"}]
-        for binding_id, (*_, remote_id) in OPENROUTER_MODELS.items():
+        for binding_id, (*_, remote_id, _) in OPENROUTER_MODELS.items():
             with self.subTest(binding_id=binding_id):
                 self.send.reset_mock()
                 choice = {"message": {"content": "ok"}, "finish_reason": "stop"}

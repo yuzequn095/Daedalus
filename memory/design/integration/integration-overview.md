@@ -146,9 +146,9 @@ flowchart LR
 
 #### Local model binding
 
-Each binding combines six choices into one configuration that a caller can select by ID.
+Each binding combines six connection and model settings with an optional list of [native efforts](#reasoning-effort). The caller selects the configuration by ID.
 
-**Binding = Model + Service + Endpoint + Protocol + Service Model ID + Authentication Mode**
+**Binding = Model + Service + Endpoint + Protocol + Service Model ID + Authentication Mode + Supported Efforts**
 
 Store one YAML file per Binding directly in `daedalus/gateway/bindings/`. The [Qwen3-1.7B binding](../../../daedalus/gateway/bindings/qwen3-1.7b-llama-cpp.yaml) records the configuration used in the [verified PowerShell request to llama.cpp](../../../daedalus/gateway/README.md#local-inference-with-llamacpp).
 
@@ -245,11 +245,11 @@ An unknown ID or an unsupported protocol raises `ValueError` before dispatch. Th
 
 **Current Chat.** [Nebula PR #4](https://github.com/yuzequn095/Nebula/pull/4) replaced the fixed `modelId` mapping with dynamic selection. Nebula manages history and displays the names returned by Gateway. Its bridge validates the selected binding ID against the same instance it uses to send the ordered messages. The earlier Windows conversation reported by the user used the fixed mapping.
 
-**Offline discovery in Gateway.** [`Gateway.list_chat_options()`](../../../daedalus/gateway/README.md#offline-chat-options) returns a tuple of [read-only options](../../decisions/entries/DEC-gateway-chat-options.yaml) in binding ID order. Each option contains a binding ID and the IDs and names of its family, model and service. Daedalus remains the single source of registrations. A client can present choices without knowing endpoints, protocols or service-specific aliases.
+**Offline discovery in Gateway.** [`Gateway.list_chat_options()`](../../../daedalus/gateway/README.md#offline-chat-options) returns a tuple of [read-only options](../../decisions/entries/DEC-gateway-chat-options.yaml) in binding ID order. Each option contains a binding ID, the IDs and names of its family, model and service, and the ordered `supported_efforts` tuple from the binding snapshot. Daedalus remains the single source of registrations. A client can present choices without knowing endpoints, protocols or service-specific aliases.
 
 Each query resolves the instance's binding snapshot against fresh L1 and L2 registrations by exact ID. It skips bindings with missing references or unsupported protocols, keeping one option per eligible binding even if several share a model. No matches yield `()`. Registry errors still propagate. The query neither reads credentials nor contacts services, so it cannot establish reachability, authorization or balance.
 
-**Client boundary.** The bridge calls `gateway.chat(binding_id=selected_binding_id, messages=messages)` and preserves `content` and `finish_reason`. Nebula supplies no endpoint, request template or credential. The seven option fields stay the same for anonymous and Bearer bindings. L4 leaves credential lookup to the adapter.
+**Client boundary.** The existing bridge calls `gateway.chat(binding_id=selected_binding_id, messages=messages)` and preserves `content` and `finish_reason`. Nebula supplies no endpoint, request template or credential. Anonymous and Bearer bindings expose the same option fields. The bridge contract adds `supportedEfforts` as a string array in declaration order. A missing attribute on older Gateways means an empty array. L4 leaves credential lookup to the adapter.
 
 **Open integration risks**
 
@@ -265,13 +265,15 @@ Each query resolves the instance's binding snapshot against fresh L1 and L2 regi
 
 #### Reasoning effort
 
-We chose different sources for the two modes. Effort fields, controls and default behavior remain open.
+Chat can discover native choices offline. Agent options depend on the active session and remain planned.
 
 | Source | Trade-off | Decision |
 |---|---|---|
 | A · Fixed L1 model property | Easy to share, but different ways to access the same model may expose different options. | Revisit only if support proves independent of access. |
-| B · L3 Binding declaration | Available offline and specific to a service and protocol. Revisit runtime discovery if declarations frequently go stale. | [Chat](../../decisions/entries/DEC-chat-effort.yaml) will use the selected binding. |
+| B · L3 Binding declaration | Available offline and specific to a service and protocol. Revisit runtime discovery if declarations frequently go stale. | [Chat](../../decisions/entries/DEC-chat-effort.yaml) uses the selected binding. |
 | C · Runtime discovery | Reflects the active session but requires a live exchange and updates. | [Agent](../../decisions/entries/DEC-agent-effort.yaml) will read [session options](https://agentclientprotocol.com/protocol/session-config-options) and refresh them when the model changes. |
+
+**Maintenance.** On 2027-01-01 we matched the five exact service model IDs against the [OpenRouter catalog](https://openrouter.ai/api/v1/models). The [reasoning metadata](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens) confirmed 20 choices across the five bindings. MiniMax and GLM require reasoning. DeepSeek, Kimi and Qwen4 allow `none`. We reversed each catalog list once for [low-to-high display](../../../daedalus/gateway/README.md#offline-chat-options). The loader preserves the order and spelling in YAML. Checking the catalog during maintenance keeps discovery and calls independent of catalog availability, at the cost of possible drift.
 
 ### Execution paths and control
 

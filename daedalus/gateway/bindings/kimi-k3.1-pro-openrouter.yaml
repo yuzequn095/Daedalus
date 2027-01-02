@@ -5,3 +5,4 @@ endpoint: https://openrouter.ai/api/v1
 protocol: openai-chat-completions
 service_model_id: moonshotai/kimi-k3.1-pro
 auth: bearer
+supported_efforts: ["none", "low", "high", "max"]

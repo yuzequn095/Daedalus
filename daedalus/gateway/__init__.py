@@ -89,6 +89,7 @@ class Binding:
     protocol: str
     service_model_id: str
     auth: str = "none"
+    supported_efforts: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -182,6 +183,18 @@ def load_service_registry(
     return ServiceRegistry(tuple(services))
 
 
+def _validate_supported_efforts(efforts: tuple[str, ...], location: str) -> None:
+    for effort in efforts:
+        if not isinstance(effort, str) or not effort or effort != effort.strip():
+            raise ValueError(
+                f"{location}: supported_efforts requires non-empty strings without outer whitespace"
+            )
+        if effort.casefold() == "default":
+            raise ValueError(f"{location}: 'default' is reserved in supported_efforts")
+    if len(set(efforts)) != len(efforts):
+        raise ValueError(f"{location}: duplicate value in supported_efforts")
+
+
 def load_binding_registry(
     root: str | Path = Path(__file__).with_name("bindings"),
 ) -> BindingRegistry:
@@ -200,6 +213,11 @@ def load_binding_registry(
             raise ValueError(f"{context}: auth must be 'none' or 'bearer'")
         if {"api_key", "credential_ref", "trusted_origin"}.intersection(record):
             raise ValueError(f"{context}: keep credential settings out of bindings")
+        declared = record.get("supported_efforts", [])
+        if not isinstance(declared, list):
+            raise ValueError(f"{context}: supported_efforts must be a list")
+        efforts = tuple(declared)
+        _validate_supported_efforts(efforts, context)
         binding = Binding(
             id=binding_id,
             model_id=_required_string(record, "model_id", context),
@@ -208,6 +226,7 @@ def load_binding_registry(
             protocol=_required_string(record, "protocol", context),
             service_model_id=_required_string(record, "service_model_id", context),
             auth=auth,
+            supported_efforts=efforts,
         )
         bindings.append(binding)
 
@@ -217,7 +236,7 @@ def load_binding_registry(
 
 @dataclass(frozen=True)
 class ChatOption:
-    """A selectable binding ID and its registered display information."""
+    """A selectable binding ID, display information and ordered native efforts."""
 
     binding_id: str
     family_id: str
@@ -226,6 +245,7 @@ class ChatOption:
     model_name: str
     service_id: str
     service_name: str
+    supported_efforts: tuple[str, ...] = ()
 
 
 class Gateway:
@@ -259,6 +279,7 @@ class Gateway:
                     model_name=model.name,
                     service_id=service.id,
                     service_name=service.name,
+                    supported_efforts=binding.supported_efforts,
                 )
             )
         return tuple(options)

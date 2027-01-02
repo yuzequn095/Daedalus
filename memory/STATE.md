@@ -21,7 +21,7 @@ The Chat Completions adapter supports [anonymous and Bearer authentication](./de
 
 An empty credentials file caused the first DeepSeek `CredentialError`. After the configuration was saved, an [offline recheck](./logs/2027/logs-2027-01.md#openrouter-credential-recheck) confirmed that all five bindings share the same service and endpoint. Gateway validated the shared credential locally using the DeepSeek binding. No inference request reached OpenRouter. Provider authentication, live cloud inference and macOS remain unverified.
 
-[Chat and Agent effort sources](./design/integration/integration-overview.md#reasoning-effort) are chosen but unimplemented.
+Gateway now exposes [native Chat efforts](./design/integration/integration-overview.md#reasoning-effort) as an eighth option field. Five OpenRouter bindings declare 20 choices in total. Local Qwen3 has none. The existing Nebula bridge still returns the original seven fields. Agent effort discovery remains planned for the active session.
 
 ## Next Steps
 
