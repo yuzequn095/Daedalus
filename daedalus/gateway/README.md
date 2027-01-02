@@ -52,7 +52,25 @@ The result contains one entry per binding in ascending `binding_id` order, even 
 
 For the Nebula bridge, map `list(getattr(option, "supported_efforts", ()))` to `supportedEfforts`. Preserve the declared order. This yields an empty array for an older Gateway. A bridge that reads only the original seven fields can still list options but cannot advertise efforts.
 
-Display the names and keep the user's selected `binding_id` exactly as returned. Treat all IDs as opaque. The option omits the endpoint, protocol, service model ID, secrets and local paths. On send, call `gateway.chat(binding_id=selected_binding_id, messages=messages)` on the same instance with the conversation in order. Gateway never chooses a default or substitutes another binding. See [one potentially billable request](#one-openrouter-request) for a separate example.
+Display the names and keep the user's selected `binding_id` exactly as returned. Treat all IDs as opaque. The option omits the endpoint, protocol, service model ID, secrets and local paths. Send the conversation in order on the same Gateway instance with the selected binding ID and [optional effort](#chat-effort). Gateway never chooses a default binding or substitutes another one. See [one potentially billable request](#one-openrouter-request) for a separate example.
+
+## Chat effort
+
+Both `gateway.chat(binding_id, messages, *, effort=None)` and `chat_completions(binding, messages, *, effort=None)` accept a keyword-only override for one request. Existing two-argument calls and the `ChatResponse(content, finish_reason)` result are unchanged.
+
+| Client choice | Bridge request | Python call | OpenRouter payload |
+|---|---|---|---|
+| Choosing, unconfirmed | No send | No call | No request |
+| Default | Omit `effort` | `gateway.chat(binding_id, messages)` | Omit `reasoning` |
+| None (disable reasoning) | `"effort": "none"` | `gateway.chat(binding_id, messages, effort="none")` | `"reasoning": {"effort": "none"}` |
+| High | `"effort": "high"` | `gateway.chat(binding_id, messages, effort="high")` | `"reasoning": {"effort": "high"}` |
+| No declared choices | Omit `effort` | `gateway.chat(binding_id, messages)` | Omit `reasoning` |
+
+Python `None` also leaves the service in control. The string `"none"` explicitly disables reasoning and must appear in the selected binding's tuple. For example, DeepSeek allows it and MiniMax requires reasoning. Default is a client label. Never send `"default"`.
+
+The adapter accepts an exact declared string or Python `None`. An unsupported value raises `ValueError("Unsupported effort for this binding")` before credential lookup or HTTP client creation. The adapter never substitutes a nearby level. Only an explicit valid value adds the nested `reasoning.effort` field. A later call without the keyword uses the service default again.
+
+**Nebula contract.** When choices exist, the client must wait for explicit confirmation of Default or a native value before sending. Changing the selection sends nothing. After a deliberate model switch in the same chat, pass the full ordered history on the next send. Keep effort out of the messages. Client controls and end-to-end verification are separate work.
 
 ## Models
 

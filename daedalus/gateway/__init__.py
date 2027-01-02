@@ -184,6 +184,8 @@ def load_service_registry(
 
 
 def _validate_supported_efforts(efforts: tuple[str, ...], location: str) -> None:
+    if not isinstance(efforts, tuple):
+        raise ValueError(f"{location}: supported_efforts must be a tuple")
     for effort in efforts:
         if not isinstance(effort, str) or not effort or effort != effort.strip():
             raise ValueError(
@@ -284,8 +286,14 @@ class Gateway:
             )
         return tuple(options)
 
-    def chat(self, binding_id: str, messages: list[dict[str, str]]) -> "ChatResponse":
-        """Call the selected binding's adapter with the caller's messages."""
+    def chat(
+        self,
+        binding_id: str,
+        messages: list[dict[str, str]],
+        *,
+        effort: str | None = None,
+    ) -> "ChatResponse":
+        """Call one binding with an optional native effort for this request only."""
         binding = self._bindings.get_binding(binding_id)
         if binding is None:
             raise ValueError(f"Unknown binding ID {binding_id!r}")
@@ -293,6 +301,8 @@ class Gateway:
         if binding.protocol == _CHAT_COMPLETIONS_PROTOCOL:
             from .adapters.openai_chat_completions import chat_completions
 
-            return chat_completions(binding, messages)
+            if effort is None:
+                return chat_completions(binding, messages)
+            return chat_completions(binding, messages, effort=effort)
 
         raise ValueError(f"Unsupported protocol {binding.protocol!r} for binding {binding_id!r}")

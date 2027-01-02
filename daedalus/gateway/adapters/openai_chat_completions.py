@@ -5,7 +5,7 @@ from ipaddress import ip_address
 
 import httpx
 
-from daedalus.gateway import Binding, credentials
+from daedalus.gateway import Binding, _validate_supported_efforts, credentials
 
 
 @dataclass(frozen=True)
@@ -42,12 +42,20 @@ def _request_url(binding: Binding) -> httpx.URL:
 def chat_completions(
     binding: Binding,
     messages: list[dict[str, str]],
+    *,
+    effort: str | None = None,
 ) -> ChatResponse:
-    """Send one request and return the first choice's final text."""
+    """Send one request with an optional native effort and return the first choice's text."""
     if binding.protocol != "openai-chat-completions":
         raise ValueError("Expected binding.protocol to be 'openai-chat-completions'")
     if binding.auth not in ("none", "bearer"):
         raise ValueError("Expected binding.auth to be 'none' or 'bearer'")
+    # Direct L3 callers can construct a binding without the registry loader.
+    _validate_supported_efforts(binding.supported_efforts, "binding")
+    if effort is not None and (
+        not isinstance(effort, str) or effort not in binding.supported_efforts
+    ):
+        raise ValueError("Unsupported effort for this binding")
     for index, message in enumerate(messages):
         if not isinstance(message, dict) or not all(
             isinstance(message.get(field), str) for field in ("role", "content")
@@ -61,6 +69,8 @@ def chat_completions(
     headers = {"Authorization": f"Bearer {key}"} if key is not None else {}
 
     payload = {"model": binding.service_model_id, "messages": messages, "stream": False}
+    if effort is not None:
+        payload["reasoning"] = {"effort": effort}
     with httpx.Client(
         timeout=httpx.Timeout(5.0, read=180.0),
         trust_env=not _is_loopback(url.host),

@@ -312,7 +312,8 @@ class BindingRegistryTests(RegistryTestCase):
             ["default"], ["low", "DeFaUlT"],
         ):
             with self.subTest(efforts=efforts):
-                self.write("bad.yaml", yaml.safe_dump(dict(self.sample, supported_efforts=efforts)))
+                record = dict(self.sample, supported_efforts=efforts)
+                self.write("bad.yaml", yaml.safe_dump(record))
                 with self.assertRaisesRegex(ValueError, "bad.yaml.*beta.*supported_efforts"):
                     load_binding_registry(self.root)
 
@@ -561,16 +562,22 @@ class GatewayTests(RegistryTestCase):
 
     def test_only_a_new_instance_reads_binding_edits(self):
         before = Gateway()
-        updated = replace(self.binding, service_model_id="updated")
+        updated = replace(self.binding, service_model_id="updated", supported_efforts=("high",))
         self.write("one.yaml", yaml.safe_dump(asdict(updated)))
         after = Gateway()
         self.assertEqual(self.load.call_count, 2)
 
         messages = [{"role": "user", "content": "Hello"}]
-        after.chat("blue", messages)
+        after.chat("blue", messages, effort="high")
+        after.chat("blue", messages, effort=None)
         before.chat("blue", messages)
         self.assertEqual(
-            self.adapter.call_args_list, [call(updated, messages), call(self.binding, messages)]
+            self.adapter.call_args_list,
+            [
+                call(updated, messages, effort="high"),
+                call(updated, messages),
+                call(self.binding, messages),
+            ],
         )
         self.assertEqual(self.load.call_count, 2)
 

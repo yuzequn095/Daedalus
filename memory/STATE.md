@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2027-01-01
+Last updated: 2027-01-02
 
 ## Current Focus
 
@@ -17,15 +17,17 @@ Gateway's L1 model, L2 service and [L3 binding](./decisions/entries/DEC-model-bi
 
 In the earlier [Windows L4 trial](../daedalus/gateway/README.md#gateway-chat-by-binding-id), one Gateway instance made two independent calls to Qwen3-1.7B through llama.cpp. Both answers matched. The user also reported a successful local conversation through Nebula's original fixed mapping. [Nebula PR #4](https://github.com/yuzequn095/Nebula/pull/4) has since merged. The client now queries Gateway dynamically, manages history and sends the chosen binding ID. The updated client has offline verification only.
 
-The Chat Completions adapter supports [anonymous and Bearer authentication](./design/integration/integration-overview.md#credentials-and-authentication). The five OpenRouter models needed only production YAML changes. Each registered binding passed a simulated Gateway call with one shared fixture key.
+The Chat Completions adapter supports [anonymous and Bearer authentication](./design/integration/integration-overview.md#credentials-and-authentication). Registering the five OpenRouter models required only production YAML changes. Each registered binding passed a simulated Gateway call with one shared fixture key.
 
 An empty credentials file caused the first DeepSeek `CredentialError`. After the configuration was saved, an [offline recheck](./logs/2027/logs-2027-01.md#openrouter-credential-recheck) confirmed that all five bindings share the same service and endpoint. Gateway validated the shared credential locally using the DeepSeek binding. No inference request reached OpenRouter. Provider authentication, live cloud inference and macOS remain unverified.
 
-Gateway now exposes [native Chat efforts](./design/integration/integration-overview.md#reasoning-effort) as an eighth option field. Five OpenRouter bindings declare 20 choices in total. Local Qwen3 has none. The existing Nebula bridge still returns the original seven fields. Agent effort discovery remains planned for the active session.
+Gateway now exposes [native Chat efforts](./design/integration/integration-overview.md#reasoning-effort) as an eighth option field. Direct L3 and L4 calls accept a keyword-only override for one request. All 20 explicit OpenRouter combinations and five service-default requests [passed offline](./logs/2027/logs-2027-01.md#native-chat-effort). Local Qwen3 stays anonymous with no choices. Agent effort discovery remains planned for the active session.
 
 ## Next Steps
 
 Watch for missed or redundant updates. Check whether agents find the right records, confirm they still apply and keep the [decision and knowledge indexes](./decisions/entries/DEC-project-memory-indexes.yaml) current.
+
+The local Nebula bridge still returned only the original seven fields during the offline check. Verify [effort discovery and confirmation](../daedalus/gateway/README.md#chat-effort) separately with the updated client, including history after a deliberate model switch.
 
 Start the next authorized live Gateway trial with DeepSeek V4.1 Flash 1214. Keep Qwen3-1.7B and its binding until DeepSeek completes a [fresh conversation in Nebula](../daedalus/gateway/README.md#manual-nebula-check). Handle removal separately.
 
